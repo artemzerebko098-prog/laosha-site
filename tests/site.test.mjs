@@ -1,0 +1,200 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import { createAppServer } from '../server/index.js';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laosha-site-test-'));
+const dbPath = path.join(tmpDir, 'test.db');
+const { server, db } = createAppServer({ dbPath });
+
+let baseUrl = '';
+
+test.before(async () => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+test.after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  db.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('SSR public routes return HTTP 200 with full semantic HTML', async () => {
+  const routes = [
+    ['/', 'Лаоша'],
+    ['/dictionary/', 'Словарь китайского языка HSK 1–2'],
+    ['/dictionary/nihao', '你好'],
+    ['/tools/', 'Онлайн-инструменты'],
+    ['/tools/worksheets/', 'Генератор китайских прописей'],
+    ['/tools/pinyin/', 'Конвертер иероглифов в пиньинь'],
+    ['/tools/level-test/', 'Быстрый тест уровня китайского'],
+    ['/hsk/', 'Уровни HSK 1 и HSK 2'],
+    ['/decks/', 'Готовые наборы слов'],
+    ['/journal/', 'Журнал Лаоши'],
+    ['/journal/chinese-tones-5-traps', 'Почему китайские тоны ломают смысл'],
+  ];
+  for (const [route, expectedText] of routes) {
+    const res = await fetch(baseUrl + route);
+    assert.equal(res.status, 200, `Route ${route} should return 200`);
+    const html = await res.text();
+    assert.ok(html.includes(expectedText), `Route ${route} should include "${expectedText}"`);
+  }
+});
+
+test('Word page includes Direct Answer box and Schema.org DefinedTerm JSON-LD', async () => {
+  const res = await fetch(baseUrl + '/dictionary/nihao');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(html.includes('Короткий ответ'));
+  assert.ok(html.includes('"@type":"DefinedTerm"'));
+  assert.ok(html.includes('Проверено редакцией'));
+});
+
+test('SEO/GEO routes (/robots.txt, /sitemap.xml, /llms.txt) are valid', async () => {
+  const robots = await (await fetch(baseUrl + '/robots.txt')).text();
+  assert.ok(robots.includes('OAI-SearchBot'));
+  assert.ok(robots.includes('PerplexityBot'));
+  assert.ok(robots.includes('Yandex'));
+  assert.ok(robots.includes('Disallow: /admin'));
+
+  const sitemapRes = await fetch(baseUrl + '/sitemap.xml');
+  assert.equal(sitemapRes.status, 200);
+  const sitemap = await sitemapRes.text();
+  assert.ok(sitemap.includes('/dictionary/nihao'));
+  assert.ok(sitemap.includes('/journal/chinese-tones-5-traps'));
+  assert.ok(sitemap.includes('/tools/worksheets/'));
+
+  const llms = await (await fetch(baseUrl + '/llms.txt')).text();
+  assert.ok(llms.includes('# Лаоша'));
+  assert.ok(llms.includes('/api/public/search'));
+});
+
+test('Public JSON API: stats, search, word, and pinyin segmentation', async () => {
+  const stats = await (await fetch(baseUrl + '/api/public/stats')).json();
+  assert.equal(stats.words, 407);
+  assert.equal(stats.hsk1, 166);
+  assert.equal(stats.hsk2, 241);
+  assert.equal(stats.articles, 3);
+
+  const searchRes = await (await fetch(baseUrl + '/api/public/search?q=' + encodeURIComponent('как сказать привет'))).json();
+  assert.ok(searchRes.count >= 1);
+  assert.equal(searchRes.results[0].slug, 'nihao');
+
+  const word = await (await fetch(baseUrl + '/api/public/word/xiexie')).json();
+  assert.equal(word.hanzi, '谢谢');
+  assert.equal(word.pinyin, 'xièxie');
+
+  const py = await (await fetch(baseUrl + '/api/public/pinyin?text=' + encodeURIComponent('你好！我喝茶。'))).json();
+  const wordTokens = py.tokens.filter((t) => t.type === 'word');
+  assert.ok(wordTokens.length >= 3);
+  assert.equal(wordTokens[0].hanzi, '你好');
+});
+
+test('Empty search is automatically logged to SQLite', async () => {
+  const res = await fetch(baseUrl + '/search?q=' + encodeURIComponent('как сказать космодром'));
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(html.includes('пока ничего нет'));
+});
+
+test('App click redirect tracks channel and redirects 302', async () => {
+  const res = await fetch(baseUrl + '/go/telegram?from=test', { redirect: 'manual' });
+  assert.equal(res.status, 302);
+  assert.ok(res.headers.get('location').includes('t.me/Laosha_cn_bot'));
+});
+
+test('Admin first-run setup, auth gate, empty searches, word CRUD + sitemap update', async () => {
+  // 1. Before setup -> shows first-run setup screen
+  const firstRes = await fetch(baseUrl + '/admin');
+  assert.equal(firstRes.status, 200);
+  const firstHtml = await firstRes.text();
+  assert.ok(firstHtml.includes('Задайте пароль администратора'));
+
+  // 2. Complete first-run setup
+  const testPwd = 'TestLaoshaPass2026!';
+  const setupRes = await fetch(baseUrl + '/admin/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ password: testPwd, password_confirm: testPwd }),
+    redirect: 'manual',
+  });
+  assert.equal(setupRes.status, 302);
+  const setCookie = setupRes.headers.get('set-cookie');
+  assert.ok(setCookie && setCookie.includes('laosha_admin_session=') && setCookie.includes('HttpOnly'));
+  const cookieHeader = setCookie.split(';')[0];
+
+  // 3. Unauthenticated request now shows Login (not Setup) and blocks POST
+  const anonRes = await fetch(baseUrl + '/admin');
+  const anonHtml = await anonRes.text();
+  assert.ok(anonHtml.includes('Вход для редакции Лаоши'));
+  const blockedPost = await fetch(baseUrl + '/admin/words/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ hanzi: '测试', pinyin: 'cèshì', ru: 'тест' }),
+  });
+  assert.equal(blockedPost.status, 401);
+
+  // 4. Empty search appears in /admin?tab=empty
+  const emptyRes = await fetch(baseUrl + '/admin?tab=empty', { headers: { Cookie: cookieHeader } });
+  const emptyHtml = await emptyRes.text();
+  assert.ok(emptyHtml.includes('как сказать космодром'));
+
+  // 5. Create new word via admin -> appears on /dictionary/<slug> and /sitemap.xml
+  const saveRes = await fetch(baseUrl + '/admin/words/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookieHeader },
+    body: new URLSearchParams({
+      hanzi: '想念',
+      pinyin: 'xiǎngniàn',
+      ru: 'скучать по кому-либо',
+      hsk: '3',
+      pos: 'глагол',
+      examples: '我很想念你。 | Wǒ hěn xiǎngniàn nǐ. | Я очень по тебе скучаю.',
+      verified: '1',
+      published: '1',
+    }),
+    redirect: 'manual',
+  });
+  assert.equal(saveRes.status, 302);
+
+  const newWordRes = await fetch(baseUrl + '/dictionary/xiangnian');
+  assert.equal(newWordRes.status, 200);
+  const newWordHtml = await newWordRes.text();
+  assert.ok(newWordHtml.includes('想念') && newWordHtml.includes('скучать по кому-либо'));
+
+  const updatedSitemap = await (await fetch(baseUrl + '/sitemap.xml')).text();
+  assert.ok(updatedSitemap.includes('/dictionary/xiangnian'));
+
+  // 6. Update daily hanzi -> reflected on Home
+  const dailyRes = await fetch(baseUrl + '/admin/daily/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookieHeader },
+    body: new URLSearchParams({
+      hanzi: '火鸡',
+      pinyin: 'huǒjī',
+      question: 'Огонь + курица — какая это птица?',
+      opt0: 'Индейка',
+      opt1: 'Павлин',
+      opt2: 'Фламинго',
+      correct_index: '0',
+      explanation: '火 (огонь) + 鸡 (курица) = индейка.',
+    }),
+    redirect: 'manual',
+  });
+  assert.equal(dailyRes.status, 302);
+  const homeHtml = await (await fetch(baseUrl + '/')).text();
+  assert.ok(homeHtml.includes('火鸡') && homeHtml.includes('Индейка'));
+
+  // 7. Logout clears cookie
+  const logoutRes = await fetch(baseUrl + '/admin/logout', {
+    method: 'POST',
+    headers: { Cookie: cookieHeader },
+    redirect: 'manual',
+  });
+  assert.equal(logoutRes.status, 302);
+  assert.ok(logoutRes.headers.get('set-cookie').includes('Max-Age=0'));
+});

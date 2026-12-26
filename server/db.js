@@ -1,0 +1,460 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { dictionary as SEED_DICTIONARY } from '../data/seed-dictionary.js';
+import { DEFAULT_SETTINGS, DEFAULT_DAILY_HANZI, STARTER_ARTICLES } from '../data/seed-content.js';
+import { plainPinyin, syllablesOf } from '../shared/pinyin.js';
+
+export function createDb(dbPath) {
+  const dir = path.dirname(dbPath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS words (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      hanzi TEXT NOT NULL,
+      pinyin TEXT NOT NULL,
+      plain_pinyin TEXT NOT NULL,
+      ru TEXT NOT NULL,
+      hsk INTEGER NOT NULL DEFAULT 1,
+      pos TEXT NOT NULL DEFAULT 'слово',
+      examples_json TEXT NOT NULL DEFAULT '[]',
+      notes TEXT NOT NULL DEFAULT '',
+      verified INTEGER NOT NULL DEFAULT 1,
+      published INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_words_hsk ON words(hsk, published);
+    CREATE INDEX IF NOT EXISTS idx_words_hanzi ON words(hanzi);
+    CREATE INDEX IF NOT EXISTS idx_words_plain ON words(plain_pinyin);
+
+    CREATE TABLE IF NOT EXISTS articles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      excerpt TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      tag TEXT NOT NULL DEFAULT 'Журнал',
+      read_minutes INTEGER NOT NULL DEFAULT 3,
+      verified INTEGER NOT NULL DEFAULT 1,
+      published INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS empty_searches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      query TEXT NOT NULL UNIQUE,
+      count INTEGER NOT NULL DEFAULT 1,
+      hidden INTEGER NOT NULL DEFAULT 0,
+      last_searched_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS daily_hanzi (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      hanzi TEXT NOT NULL,
+      pinyin TEXT NOT NULL,
+      question TEXT NOT NULL,
+      options_json TEXT NOT NULL,
+      correct_index INTEGER NOT NULL DEFAULT 0,
+      explanation TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pageviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      path TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pageviews_path ON pageviews(path);
+
+    CREATE TABLE IF NOT EXISTS app_clicks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel TEXT NOT NULL,
+      source_path TEXT NOT NULL DEFAULT '/',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_auth (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      password_hash TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
+  seedIfEmpty(db);
+  return db;
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function seedIfEmpty(db) {
+  const now = nowIso();
+
+  const wordCount = db.prepare('SELECT COUNT(*) AS c FROM words').get().c;
+  if (wordCount === 0) {
+    const insertWord = db.prepare(`
+      INSERT OR IGNORE INTO words
+      (slug, hanzi, pinyin, plain_pinyin, ru, hsk, pos, examples_json, notes, verified, published, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', 1, 1, ?)
+    `);
+    db.exec('BEGIN');
+    try {
+      for (const w of SEED_DICTIONARY) {
+        insertWord.run(
+          w.id,
+          w.hanzi,
+          w.pinyin,
+          w.plain || plainPinyin(w.pinyin),
+          w.ru,
+          Number(w.hsk) || 1,
+          w.pos || 'слово',
+          JSON.stringify(w.examples || []),
+          now,
+        );
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  const artCount = db.prepare('SELECT COUNT(*) AS c FROM articles').get().c;
+  if (artCount === 0) {
+    const insertArt = db.prepare(`
+      INSERT OR IGNORE INTO articles
+      (slug, title, excerpt, body, tag, read_minutes, verified, published, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const a of STARTER_ARTICLES) {
+      insertArt.run(a.slug, a.title, a.excerpt, a.body, a.tag, a.read_minutes, a.verified, a.published, now);
+    }
+  }
+
+  const daily = db.prepare('SELECT id FROM daily_hanzi WHERE id = 1').get();
+  if (!daily) {
+    db.prepare(`
+      INSERT INTO daily_hanzi (id, hanzi, pinyin, question, options_json, correct_index, explanation, updated_at)
+      VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      DEFAULT_DAILY_HANZI.hanzi,
+      DEFAULT_DAILY_HANZI.pinyin,
+      DEFAULT_DAILY_HANZI.question,
+      JSON.stringify(DEFAULT_DAILY_HANZI.options),
+      DEFAULT_DAILY_HANZI.correct_index,
+      DEFAULT_DAILY_HANZI.explanation,
+      now,
+    );
+  }
+
+  const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+    insertSetting.run(k, v);
+  }
+  insertSetting.run('session_secret', crypto.randomBytes(32).toString('hex'));
+}
+
+export function hydrateWord(row) {
+  if (!row) return null;
+  let examples = [];
+  try {
+    examples = JSON.parse(row.examples_json || '[]');
+  } catch {
+    examples = [];
+  }
+  return {
+    id: row.id,
+    slug: row.slug,
+    hanzi: row.hanzi,
+    pinyin: row.pinyin,
+    plain: row.plain_pinyin,
+    syllables: syllablesOf(row.pinyin),
+    ru: row.ru,
+    hsk: row.hsk,
+    pos: row.pos,
+    examples,
+    notes: row.notes || '',
+    verified: Boolean(row.verified),
+    published: Boolean(row.published),
+    updated_at: row.updated_at,
+  };
+}
+
+export function getSettings(db) {
+  const rows = db.prepare('SELECT key, value FROM settings').all();
+  const map = { ...DEFAULT_SETTINGS };
+  for (const r of rows) map[r.key] = r.value;
+  return map;
+}
+
+export function updateSettings(db, entries) {
+  const stmt = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  for (const [k, v] of Object.entries(entries)) {
+    if (k === 'session_secret') continue;
+    stmt.run(k, String(v ?? '').trim());
+  }
+}
+
+export function getDailyHanzi(db) {
+  const row = db.prepare('SELECT * FROM daily_hanzi WHERE id = 1').get();
+  if (!row) return DEFAULT_DAILY_HANZI;
+  let options = [];
+  try {
+    options = JSON.parse(row.options_json);
+  } catch {
+    options = DEFAULT_DAILY_HANZI.options;
+  }
+  return {
+    hanzi: row.hanzi,
+    pinyin: row.pinyin,
+    question: row.question,
+    options,
+    correct_index: row.correct_index,
+    explanation: row.explanation,
+    updated_at: row.updated_at,
+  };
+}
+
+export function updateDailyHanzi(db, data) {
+  db.prepare(`
+    UPDATE daily_hanzi
+    SET hanzi = ?, pinyin = ?, question = ?, options_json = ?, correct_index = ?, explanation = ?, updated_at = ?
+    WHERE id = 1
+  `).run(
+    String(data.hanzi || '').trim(),
+    String(data.pinyin || '').trim(),
+    String(data.question || '').trim(),
+    JSON.stringify(data.options),
+    Number(data.correct_index) || 0,
+    String(data.explanation || '').trim(),
+    nowIso(),
+  );
+}
+
+export function getPublishedWords(db, { hsk = null, q = '', limit = 500, offset = 0 } = {}) {
+  let rows;
+  if (hsk) {
+    rows = db.prepare('SELECT * FROM words WHERE published = 1 AND hsk = ? ORDER BY hsk ASC, id ASC').all(Number(hsk));
+  } else {
+    rows = db.prepare('SELECT * FROM words WHERE published = 1 ORDER BY hsk ASC, id ASC').all();
+  }
+  let words = rows.map(hydrateWord);
+  if (q && q.trim()) {
+    words = searchWordsList(words, q.trim(), limit);
+    return { total: words.length, words };
+  }
+  return {
+    total: words.length,
+    words: words.slice(offset, offset + limit),
+  };
+}
+
+export function searchWordsList(words, rawQuery, limit = 24) {
+  const raw = String(rawQuery || '').trim();
+  if (!raw) return [];
+  const lower = raw.toLowerCase();
+  // Strip common Russian question wrappers like "как сказать ..."
+  const cleaned = lower
+    .replace(/^(как сказать|как будет|как по[- ]китайски|перевод слова|что значит|что означает)\s+/i, '')
+    .replace(/[?!.,«»"']/g, '')
+    .trim();
+  const needle = cleaned || lower;
+  const plainQ = plainPinyin(needle);
+  const hasHan = /[一-鿿]/.test(needle);
+  const hasCyr = /[а-яё]/i.test(needle);
+
+  const scored = [];
+  for (const w of words) {
+    let score = 0;
+    if (hasHan && w.hanzi.includes(needle)) {
+      score = w.hanzi === needle ? 1200 : w.hanzi.startsWith(needle) ? 1000 : 800;
+    } else if (hasCyr) {
+      const ru = w.ru.toLowerCase();
+      if (ru === needle) score = 1100;
+      else if (ru.split(/[;,]/).some((part) => part.trim() === needle)) score = 1020;
+      else if (ru.startsWith(needle)) score = 900;
+      else if (ru.includes(needle)) score = 650;
+      else if (w.examples.some((ex) => ex.ru.toLowerCase().includes(needle))) score = 300;
+    } else if (plainQ) {
+      if (w.plain === plainQ) score = 1100;
+      else if (w.plain.startsWith(plainQ)) score = 800;
+      else if (w.syllables.includes(plainQ)) score = 700;
+      else if (plainQ.length >= 2 && w.plain.includes(plainQ)) score = 450;
+    }
+    if (score > 0) scored.push({ w, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.w.hsk - b.w.hsk || a.w.hanzi.length - b.w.hanzi.length);
+  return scored.slice(0, limit).map((s) => s.w);
+}
+
+export function searchPublicWords(db, query, { limit = 24, logEmpty = false } = {}) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const all = db.prepare('SELECT * FROM words WHERE published = 1').all().map(hydrateWord);
+  const results = searchWordsList(all, q, limit);
+  if (logEmpty && results.length === 0 && q.length >= 2 && q.length <= 120) {
+    logEmptySearch(db, q);
+  }
+  return results;
+}
+
+export function logEmptySearch(db, query) {
+  const normalized = String(query || '').trim().toLowerCase().slice(0, 120);
+  if (!normalized) return;
+  db.prepare(`
+    INSERT INTO empty_searches (query, count, hidden, last_searched_at)
+    VALUES (?, 1, 0, ?)
+    ON CONFLICT(query) DO UPDATE SET
+      count = count + 1,
+      hidden = 0,
+      last_searched_at = excluded.last_searched_at
+  `).run(normalized, nowIso());
+}
+
+export function getWordBySlug(db, slug, { includeUnpublished = false } = {}) {
+  const row = includeUnpublished
+    ? db.prepare('SELECT * FROM words WHERE slug = ?').get(slug)
+    : db.prepare('SELECT * FROM words WHERE slug = ? AND published = 1').get(slug);
+  return hydrateWord(row);
+}
+
+export function makeUniqueSlug(db, baseRaw, excludeId = null) {
+  const base = plainPinyin(baseRaw) || 'word-' + Date.now().toString(36);
+  let candidate = base.replace(/[^a-z0-9-]/g, '') || 'word';
+  let suffix = 1;
+  while (true) {
+    const row = db.prepare('SELECT id FROM words WHERE slug = ?').get(candidate);
+    if (!row || (excludeId && row.id === excludeId)) return candidate;
+    suffix += 1;
+    candidate = `${base}-${suffix}`;
+  }
+}
+
+export function upsertWord(db, data) {
+  const now = nowIso();
+  const hanzi = String(data.hanzi || '').trim();
+  const pinyin = String(data.pinyin || '').trim();
+  const ru = String(data.ru || '').trim();
+  if (!hanzi || !pinyin || !ru) throw new Error('Заполните иероглиф, пиньинь и перевод');
+  const hsk = Math.min(6, Math.max(1, Number(data.hsk) || 1));
+  const pos = String(data.pos || 'слово').trim() || 'слово';
+  const notes = String(data.notes || '').trim();
+  const verified = data.verified ? 1 : 0;
+  const published = data.published ? 1 : 0;
+  const examples = Array.isArray(data.examples) ? data.examples : [];
+  const plain = plainPinyin(pinyin);
+
+  if (data.id) {
+    const id = Number(data.id);
+    const existing = db.prepare('SELECT * FROM words WHERE id = ?').get(id);
+    if (!existing) throw new Error('Слово не найдено');
+    const slug = data.slug ? makeUniqueSlug(db, data.slug, id) : existing.slug;
+    db.prepare(`
+      UPDATE words
+      SET slug = ?, hanzi = ?, pinyin = ?, plain_pinyin = ?, ru = ?, hsk = ?, pos = ?,
+          examples_json = ?, notes = ?, verified = ?, published = ?, updated_at = ?
+      WHERE id = ?
+    `).run(slug, hanzi, pinyin, plain, ru, hsk, pos, JSON.stringify(examples), notes, verified, published, now, id);
+    return hydrateWord(db.prepare('SELECT * FROM words WHERE id = ?').get(id));
+  } else {
+    const slug = makeUniqueSlug(db, data.slug || pinyin);
+    const res = db.prepare(`
+      INSERT INTO words (slug, hanzi, pinyin, plain_pinyin, ru, hsk, pos, examples_json, notes, verified, published, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(slug, hanzi, pinyin, plain, ru, hsk, pos, JSON.stringify(examples), notes, verified, published, now);
+    return hydrateWord(db.prepare('SELECT * FROM words WHERE id = ?').get(res.lastInsertRowid));
+  }
+}
+
+export function getArticles(db, { onlyPublished = true } = {}) {
+  return onlyPublished
+    ? db.prepare('SELECT * FROM articles WHERE published = 1 ORDER BY updated_at DESC, id DESC').all()
+    : db.prepare('SELECT * FROM articles ORDER BY updated_at DESC, id DESC').all();
+}
+
+export function getArticleBySlug(db, slug, { includeUnpublished = false } = {}) {
+  return includeUnpublished
+    ? db.prepare('SELECT * FROM articles WHERE slug = ?').get(slug)
+    : db.prepare('SELECT * FROM articles WHERE slug = ? AND published = 1').get(slug);
+}
+
+export function upsertArticle(db, data) {
+  const now = nowIso();
+  const title = String(data.title || '').trim();
+  const excerpt = String(data.excerpt || '').trim();
+  const body = String(data.body || '').trim();
+  const tag = String(data.tag || 'Журнал').trim() || 'Журнал';
+  const read_minutes = Math.max(1, Number(data.read_minutes) || 3);
+  const verified = data.verified ? 1 : 0;
+  const published = data.published ? 1 : 0;
+  if (!title || !body) throw new Error('Заполните заголовок и текст статьи');
+
+  const rawSlug = String(data.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') || ('article-' + Date.now().toString(36));
+
+  if (data.id) {
+    const id = Number(data.id);
+    db.prepare(`
+      UPDATE articles
+      SET slug = ?, title = ?, excerpt = ?, body = ?, tag = ?, read_minutes = ?, verified = ?, published = ?, updated_at = ?
+      WHERE id = ?
+    `).run(rawSlug, title, excerpt, body, tag, read_minutes, verified, published, now, id);
+    return db.prepare('SELECT * FROM articles WHERE id = ?').get(id);
+  } else {
+    const res = db.prepare(`
+      INSERT INTO articles (slug, title, excerpt, body, tag, read_minutes, verified, published, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(rawSlug, title, excerpt, body, tag, read_minutes, verified, published, now);
+    return db.prepare('SELECT * FROM articles WHERE id = ?').get(res.lastInsertRowid);
+  }
+}
+
+export function recordPageview(db, pathname) {
+  db.prepare('INSERT INTO pageviews (path, created_at) VALUES (?, ?)').run(pathname.slice(0, 200), nowIso());
+}
+
+export function recordAppClick(db, channel, sourcePath = '/') {
+  db.prepare('INSERT INTO app_clicks (channel, source_path, created_at) VALUES (?, ?, ?)').run(channel, sourcePath.slice(0, 200), nowIso());
+}
+
+export function getPublicStats(db) {
+  const words = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1').get().c;
+  const hsk1 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 1').get().c;
+  const hsk2 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 2').get().c;
+  const articles = db.prepare('SELECT COUNT(*) AS c FROM articles WHERE published = 1').get().c;
+  return { words, hsk1, hsk2, articles, tools: 3, decks: 4 };
+}
+
+export function getAdminDashboard(db) {
+  const stats = getPublicStats(db);
+  const totalWords = db.prepare('SELECT COUNT(*) AS c FROM words').get().c;
+  const totalArticles = db.prepare('SELECT COUNT(*) AS c FROM articles').get().c;
+  const totalPageviews = db.prepare('SELECT COUNT(*) AS c FROM pageviews').get().c;
+  const clicksByChannel = db.prepare('SELECT channel, COUNT(*) AS c FROM app_clicks GROUP BY channel').all();
+  const clicks = { web: 0, telegram: 0, max: 0 };
+  for (const row of clicksByChannel) clicks[row.channel] = row.c;
+  const topPages = db.prepare('SELECT path, COUNT(*) AS c FROM pageviews GROUP BY path ORDER BY c DESC LIMIT 10').all();
+  const emptyCount = db.prepare('SELECT COUNT(*) AS c FROM empty_searches WHERE hidden = 0').get().c;
+  return { stats, totalWords, totalArticles, totalPageviews, clicks, topPages, emptyCount };
+}
+
+export function getEmptySearches(db) {
+  return db.prepare('SELECT * FROM empty_searches WHERE hidden = 0 ORDER BY count DESC, last_searched_at DESC LIMIT 100').all();
+}
+
+export function hideEmptySearch(db, id) {
+  db.prepare('UPDATE empty_searches SET hidden = 1 WHERE id = ?').run(Number(id));
+}

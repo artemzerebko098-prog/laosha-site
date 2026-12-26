@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: laosha-site
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: npm start
+    healthCheckPath: /api/public/stats
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: SITE_NAME
+        value: Лаоша

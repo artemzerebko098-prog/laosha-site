@@ -1,0 +1,14 @@
+{
+  "name": "laosha-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Лаоша — образовательная платформа и публичный словарь китайского языка",
+  "scripts": {
+    "start": "node --experimental-sqlite --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --experimental-sqlite --disable-warning=ExperimentalWarning --test --test-concurrency=1 tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
