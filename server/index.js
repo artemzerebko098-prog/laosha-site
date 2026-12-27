@@ -56,6 +56,7 @@ import {
 import { renderAdminLogin, renderAdminPanel, renderAdminSetup } from './views/admin.js';
 import { PUBLIC_DECKS } from '../data/seed-content.js';
 import { MASCOTS } from './mascots.js';
+import { FAVICONS } from './favicons.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -292,6 +293,24 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       const pathname = url.pathname;
       const origin = getOrigin(req);
       const isSecure = (req.headers['x-forwarded-proto'] || '').includes('https');
+
+      // Favicons (GET and HEAD)
+      const faviconTypes = {
+        '/favicon.ico': 'image/x-icon',
+        '/favicon-32x32.png': 'image/png',
+        '/favicon-120x120.png': 'image/png',
+        '/apple-touch-icon.png': 'image/png',
+      };
+      if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(faviconTypes, pathname)) {
+        const data = Buffer.from(FAVICONS[pathname], 'base64');
+        res.writeHead(200, {
+          'Content-Type': faviconTypes[pathname],
+          'Content-Length': data.length,
+          'Cache-Control': 'public, max-age=3600',
+        });
+        res.end(req.method === 'HEAD' ? undefined : data);
+        return;
+      }
 
       // Static files
       if (req.method === 'GET' && (pathname.startsWith('/css/') || pathname.startsWith('/js/') || pathname.startsWith('/img/'))) {

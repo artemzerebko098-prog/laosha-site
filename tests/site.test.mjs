@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createAppServer } from '../server/index.js';
+import { FAVICONS } from '../server/favicons.js';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laosha-site-test-'));
 const dbPath = path.join(tmpDir, 'test.db');
@@ -78,6 +79,42 @@ test('Google Search Console verification file is served exactly', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
   assert.equal(await res.text(), 'google-site-verification: googlec3749a188fdac669.html');
+});
+
+test('Favicons are served and linked from public and admin pages', async () => {
+  const icons = [
+    ['/favicon.ico', 'image/x-icon'],
+    ['/favicon-32x32.png', 'image/png', 32],
+    ['/favicon-120x120.png', 'image/png', 120],
+    ['/apple-touch-icon.png', 'image/png', 180],
+  ];
+  for (const [route, type, size] of icons) {
+    const res = await fetch(baseUrl + route);
+    assert.equal(res.status, 200, route);
+    assert.equal(res.headers.get('content-type'), type);
+    const data = Buffer.from(await res.arrayBuffer());
+    assert.deepEqual(data, Buffer.from(FAVICONS[route], 'base64'));
+    if (size) {
+      assert.equal(data.subarray(1, 4).toString(), 'PNG');
+      assert.equal(data.readUInt32BE(16), size);
+      assert.equal(data.readUInt32BE(20), size);
+    } else {
+      assert.equal(data.readUInt16LE(0), 0);
+      assert.equal(data.readUInt16LE(2), 1);
+      const sizes = [];
+      for (let i = 0; i < data.readUInt16LE(4); i++) sizes.push(data[6 + i * 16]);
+      assert.deepEqual(sizes.sort((a, b) => a - b), [16, 32, 48]);
+    }
+    const head = await fetch(baseUrl + route, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal((await head.arrayBuffer()).byteLength, 0);
+  }
+  for (const route of ['/', '/dictionary/', '/admin']) {
+    const res = await fetch(baseUrl + route, { redirect: 'manual' });
+    assert.equal(res.status, 200, route);
+    const head = (await res.text()).split('</head>')[0];
+    for (const [icon] of icons) assert.ok(head.includes('href="' + icon + '"'), route + ' should link ' + icon);
+  }
 });
 
 test('Public JSON API: stats, search, word, and pinyin segmentation', async () => {
