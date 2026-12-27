@@ -86,6 +86,7 @@ export function createDb(dbPath) {
 
     CREATE TABLE IF NOT EXISTS admin_auth (
       id INTEGER PRIMARY KEY CHECK (id = 1),
+      username TEXT NOT NULL DEFAULT 'admin',
       password_hash TEXT NOT NULL,
       salt TEXT NOT NULL,
       created_at TEXT NOT NULL,
@@ -93,7 +94,23 @@ export function createDb(dbPath) {
     );
   `);
 
+  // Backwards-compatible migrations
+  try {
+    const cols = db.prepare('PRAGMA table_info(admin_auth)').all().map((c) => c.name);
+    if (!cols.includes('username')) {
+      db.exec("ALTER TABLE admin_auth ADD COLUMN username TEXT NOT NULL DEFAULT 'admin'");
+    }
+  } catch { /* ignore */ }
+
   seedIfEmpty(db);
+
+  // Auto-fix stale broken .amvera.dev default if still set
+  try {
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'app_web_url'").get();
+    if (row && row.value === 'https://laosha-artemzerebko098.msk1.amvera.dev/') {
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'app_web_url'").run(DEFAULT_SETTINGS.app_web_url);
+    }
+  } catch { /* ignore */ }
   return db;
 }
 
@@ -263,42 +280,85 @@ export function getPublishedWords(db, { hsk = null, q = '', limit = 500, offset 
   };
 }
 
-export function searchWordsList(words, rawQuery, limit = 24) {
-  const raw = String(rawQuery || '').trim();
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
+}
+
+function hasWholeWord(text, needle) {
+  const re = new RegExp('(^|[^\\p{L}\\p{N}])' + escapeRegex(needle) + '([^\\p{L}\\p{N}]|$)', 'iu');
+  return re.test(text);
+}
+
+function hasWordPrefix(text, needle) {
+  const re = new RegExp('(^|[^\\p{L}\\p{N}])' + escapeRegex(needle), 'iu');
+  return re.test(text);
+}
+
+export function searchWordsList(words, query, limit = 24) {
+  const raw = String(query || '').trim();
   if (!raw) return [];
   const lower = raw.toLowerCase();
-  // Strip common Russian question wrappers like "как сказать ..."
   const cleaned = lower
-    .replace(/^(как сказать|как будет|как по[- ]китайски|перевод слова|что значит|что означает)\s+/i, '')
+    .replace(/^(как\s+сказать|как\s+будет|как\s+переводится|что\s+значит|что\s+означает|как|что|перевод|слово|по-китайски|на\s+китайском|значит|означает)\s+/g, '')
     .replace(/[?!.,«»"']/g, '')
     .trim();
   const needle = cleaned || lower;
   const plainQ = plainPinyin(needle);
-  const hasHan = /[一-鿿]/.test(needle);
+  const hasHan = /[\u4e00-\u9fff]/.test(needle);
   const hasCyr = /[а-яё]/i.test(needle);
 
-  const scored = [];
+  const direct = [];
+  const fallback = [];
+
   for (const w of words) {
     let score = 0;
+    let isFallback = false;
+
     if (hasHan && w.hanzi.includes(needle)) {
       score = w.hanzi === needle ? 1200 : w.hanzi.startsWith(needle) ? 1000 : 800;
     } else if (hasCyr) {
       const ru = w.ru.toLowerCase();
-      if (ru === needle) score = 1100;
-      else if (ru.split(/[;,]/).some((part) => part.trim() === needle)) score = 1020;
-      else if (ru.startsWith(needle)) score = 900;
-      else if (ru.includes(needle)) score = 650;
-      else if (w.examples.some((ex) => ex.ru.toLowerCase().includes(needle))) score = 300;
+      const parts = ru.split(/[;,/()]+/).map((p) => p.trim()).filter(Boolean);
+      if (ru === needle) {
+        score = 1200;
+      } else if (parts.some((p) => p === needle)) {
+        score = 1100;
+      } else if (hasWholeWord(ru, needle)) {
+        score = 950;
+      } else if (hasWordPrefix(ru, needle)) {
+        score = 780;
+      } else if (needle.length >= 3 && ru.includes(needle)) {
+        score = 350;
+        isFallback = true;
+      } else if (w.examples.some((ex) => hasWholeWord(ex.ru.toLowerCase(), needle))) {
+        score = 220;
+        isFallback = true;
+      }
     } else if (plainQ) {
       if (w.plain === plainQ) score = 1100;
       else if (w.plain.startsWith(plainQ)) score = 800;
       else if (w.syllables.includes(plainQ)) score = 700;
       else if (plainQ.length >= 2 && w.plain.includes(plainQ)) score = 450;
     }
-    if (score > 0) scored.push({ w, score });
+
+    if (score > 0) {
+      if (isFallback) fallback.push({ w, score });
+      else direct.push({ w, score });
+    }
   }
-  scored.sort((a, b) => b.score - a.score || a.w.hsk - b.w.hsk || a.w.hanzi.length - b.w.hanzi.length);
-  return scored.slice(0, limit).map((s) => s.w);
+
+  const byRank = (a, b) => b.score - a.score || a.w.hsk - b.w.hsk || a.w.hanzi.length - b.w.hanzi.length;
+  direct.sort(byRank);
+  fallback.sort(byRank);
+
+  // Only include fallback (substring / example sentence) hits when direct word matches are scarce
+  const combined = direct.length >= 3
+    ? direct
+    : direct.length > 0
+      ? direct // keep clean direct matches (e.g. "чай" -> 茶, 喝茶) without polluting with unrelated examples!
+      : fallback;
+
+  return combined.slice(0, limit).map((s) => s.w);
 }
 
 export function searchPublicWords(db, query, { limit = 24, logEmpty = false } = {}) {

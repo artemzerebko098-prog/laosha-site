@@ -27,11 +27,11 @@ export function renderMarkdownLite(md) {
 
   const inline = (txt) =>
     esc(txt)
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/`([^`]+)`/g, '<code>$1</code>');
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
+  for (const raw of lines) {
+    const line = raw.trim();
     if (!line) {
       if (inList) {
         out.push('</ul>');
@@ -45,9 +45,9 @@ export function renderMarkdownLite(md) {
     } else if (line.startsWith('## ')) {
       if (inList) { out.push('</ul>'); inList = false; }
       out.push(`<h2>${inline(line.slice(3))}</h2>`);
-    } else if (/^[-•]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+    } else if (line.startsWith('- ') || /^\d+\.\s+/.test(line)) {
       if (!inList) { out.push('<ul>'); inList = true; }
-      const item = line.replace(/^([-•]|\d+\.)\s+/, '');
+      const item = line.replace(/^(?:-|\d+\.)\s+/, '');
       out.push(`<li>${inline(item)}</li>`);
     } else {
       if (inList) { out.push('</ul>'); inList = false; }
@@ -60,78 +60,74 @@ export function renderMarkdownLite(md) {
 
 export function renderLayout({
   title,
-  description = 'Лаоша — словарь китайского языка HSK 1–2, генератор прописей PDF, конвертер пиньиня и быстрый тест уровня.',
+  description = 'Лаоша — словарь китайского HSK 1–2, генератор прописей PDF, конвертер пиньиня, тест уровня и тренажёр.',
   activeNav = '',
   canonical = '',
+  noindex = false,
   jsonLd = null,
   body = '',
   scripts = [],
-  noindex = false,
 }) {
   const navItems = [
-    { key: 'home', label: 'Лаоша', href: '/' },
-    { key: 'dictionary', label: 'Словарь', href: '/dictionary/' },
-    { key: 'tools', label: 'Инструменты', href: '/tools/' },
-    { key: 'hsk', label: 'HSK', href: '/hsk/' },
-    { key: 'journal', label: 'Журнал', href: '/journal/' },
-    { key: 'decks', label: 'Наборы', href: '/decks/' },
+    { key: 'hsk', href: '/hsk/', label: 'Обучение' },
+    { key: 'dictionary', href: '/dictionary/', label: 'Словарь' },
+    { key: 'tools', href: '/tools/', label: 'Инструменты' },
+    { key: 'decks', href: '/decks/', label: 'Наборы' },
+    { key: 'journal', href: '/journal/', label: 'Журнал' },
   ];
 
-  const ldScripts = (Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [])
-    .map((obj) => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`)
-    .join('\n');
-
-  const extraScripts = scripts.map((s) => `<script src="${esc(s)}" defer></script>`).join('\n');
+  const ldScripts = [];
+  if (jsonLd) {
+    const arr = Array.isArray(jsonLd) ? jsonLd : [jsonLd];
+    for (const obj of arr) {
+      ldScripts.push(`<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`);
+    }
+  }
 
   return `<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}" />
   ${canonical ? `<link rel="canonical" href="${esc(canonical)}" />` : ''}
-  ${noindex ? '<meta name="robots" content="noindex,nofollow" />' : ''}
+  ${noindex ? '<meta name="robots" content="noindex, nofollow" />' : ''}
   <meta property="og:title" content="${esc(title)}" />
   <meta property="og:description" content="${esc(description)}" />
   <meta property="og:type" content="website" />
+  <meta property="og:locale" content="ru_RU" />
+  ${canonical ? `<meta property="og:url" content="${esc(canonical)}" />` : ''}
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/site.css" />
-  ${ldScripts}
+  ${ldScripts.join('\n  ')}
 </head>
 <body>
-  <header class="site-header no-print">
+  <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="/" aria-label="Лаоша — на главную">
+      <a class="brand" href="/">
         <span class="brand-mark" aria-hidden="true">老</span>
         <span class="brand-name">Лаоша</span>
       </a>
-      <nav class="main-nav" aria-label="Основная навигация">
+
+      <nav class="main-nav" id="main-nav" aria-label="Основная навигация">
         ${navItems
           .map(
-            (item) =>
-              `<a class="nav-link${activeNav === item.key ? ' is-active' : ''}" href="${item.href}">${item.label}</a>`,
+            (n) => `<a class="nav-link${activeNav === n.key ? ' is-active' : ''}" href="${n.href}">${esc(n.label)}</a>`,
           )
           .join('')}
+        <div class="mobile-nav-cta">
+          <a class="btn btn-primary" href="/go/web?from=header-mobile" target="_blank" rel="noopener">Открыть тренажёр</a>
+        </div>
       </nav>
+
       <div class="header-actions">
-        <a class="btn btn-primary btn-sm" href="/go/web?from=header" target="_blank" rel="noopener">Открыть тренажёр</a>
-        <button class="menu-toggle" type="button" aria-label="Открыть меню" aria-expanded="false" data-menu-toggle>
+        <a class="btn btn-primary btn-sm header-cta-desktop" href="/go/web?from=header" target="_blank" rel="noopener">Тренажёр</a>
+        <button class="menu-toggle" type="button" aria-label="Открыть меню" aria-controls="main-nav" aria-expanded="false" data-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-      </div>
-    </div>
-    <div class="mobile-nav" data-mobile-nav hidden>
-      <div class="container mobile-nav-inner">
-        ${navItems
-          .map(
-            (item) =>
-              `<a class="mobile-nav-link${activeNav === item.key ? ' is-active' : ''}" href="${item.href}">${item.label}</a>`,
-          )
-          .join('')}
-        <a class="btn btn-primary" href="/go/web?from=mobile-nav" target="_blank" rel="noopener">Открыть тренажёр</a>
       </div>
     </div>
   </header>
@@ -140,51 +136,53 @@ export function renderLayout({
     ${body}
   </main>
 
-  <footer class="site-footer no-print">
+  <footer class="site-footer">
     <div class="container footer-grid">
-      <div class="footer-brand">
-        <div class="brand">
+      <div>
+        <div class="brand footer-brand">
           <span class="brand-mark" aria-hidden="true">老</span>
           <span class="brand-name">Лаоша</span>
         </div>
-        <p class="footer-note">Спокойная русскоязычная платформа для изучения китайского языка: проверенный словарь, прописи, пиньинь и ежедневный тренажёр.</p>
+        <p class="footer-note">Образовательная платформа и публичный словарь китайского языка с живой речью, прописями и тренажёром.</p>
       </div>
       <div>
         <div class="footer-title">Разделы</div>
         <ul class="footer-links">
+          <li><a href="/hsk/">Обучение и HSK 1–2</a></li>
           <li><a href="/dictionary/">Словарь HSK 1–2</a></li>
-          <li><a href="/tools/">Бесплатные инструменты</a></li>
-          <li><a href="/hsk/">Уровни HSK</a></li>
-          <li><a href="/decks/">Тематические наборы</a></li>
-          <li><a href="/journal/">Журнал</a></li>
-        </ul>
-      </div>
-      <div>
-        <div class="footer-title">Инструменты</div>
-        <ul class="footer-links">
           <li><a href="/tools/worksheets/">Генератор прописей PDF</a></li>
-          <li><a href="/tools/pinyin/">Конвертер в пиньинь</a></li>
-          <li><a href="/tools/level-test/">Тест уровня китайского</a></li>
+          <li><a href="/tools/pinyin/">Конвертер пиньиня</a></li>
+          <li><a href="/tools/level-test/">Экспресс-тест уровня</a></li>
         </ul>
       </div>
       <div>
-        <div class="footer-title">Тренажёр и открытые данные</div>
+        <div class="footer-title">Материалы</div>
         <ul class="footer-links">
-          <li><a href="/go/web?from=footer" target="_blank" rel="noopener">Веб-тренажёр Лаоша</a></li>
-          <li><a href="/go/telegram?from=footer" target="_blank" rel="noopener">Мини-приложение в Telegram</a></li>
-          <li><a href="/go/max?from=footer" target="_blank" rel="noopener">Мини-приложение в MAX</a></li>
-          <li><a href="/llms.txt">llms.txt</a> · <a href="/sitemap.xml">sitemap.xml</a></li>
+          <li><a href="/decks/">Тематические наборы</a></li>
+          <li><a href="/decks/first-trip-china/">Первая поездка в Китай</a></li>
+          <li><a href="/decks/chinese-cafe/">В китайском кафе</a></li>
+          <li><a href="/journal/">Журнал Лаоши</a></li>
+          <li><a href="/llms.txt">llms.txt (для ИИ)</a></li>
+        </ul>
+      </div>
+      <div>
+        <div class="footer-title">Тренажёр Лаоша</div>
+        <ul class="footer-links">
+          <li><a href="/go/web?from=footer" target="_blank" rel="noopener">Открыть в браузере</a></li>
+          <li><a href="/go/telegram?from=footer" target="_blank" rel="noopener">Telegram Mini App</a></li>
+          <li><a href="/go/max?from=footer" target="_blank" rel="noopener">MAX Mini App</a></li>
+          <li><a href="/admin">Админка</a></li>
         </ul>
       </div>
     </div>
     <div class="container footer-bottom">
-      <span>© ${new Date().getFullYear()} Лаоша</span>
-      <a class="footer-admin-link" href="/admin">Панель управления</a>
+      <span>© ${new Date().getFullYear()} Лаоша — китайский, который ты поймёшь</span>
+      <span><a href="/sitemap.xml">sitemap.xml</a> · <a href="/robots.txt">robots.txt</a></span>
     </div>
   </footer>
 
   <script src="/js/site.js" defer></script>
-  ${extraScripts}
+  ${scripts.map((s) => `<script src="${esc(s)}" defer></script>`).join('\n  ')}
 </body>
 </html>`;
 }

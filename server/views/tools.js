@@ -1,5 +1,18 @@
 import { esc, renderLayout } from './layout.js';
-import { toolJsonLd } from '../seo.js';
+
+function toolJsonLd(origin, { name, description, path }) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name,
+    description,
+    url: `${origin}${path}`,
+    applicationCategory: 'EducationalApplication',
+    operatingSystem: 'All',
+    inLanguage: ['ru', 'zh'],
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'RUB' },
+  };
+}
 
 export function renderToolsHub({ origin }) {
   const body = `
@@ -7,29 +20,31 @@ export function renderToolsHub({ origin }) {
       <div class="container">
         <div class="eyebrow">Бесплатные инструменты</div>
         <h1>Онлайн-инструменты для китайского</h1>
-        <p class="page-lead">Работают прямо в браузере без регистрации: печатайте прописи А4, переводите иероглифы в пиньинь с тонами и проверяйте свой уровень за 2 минуты.</p>
+        <p class="page-lead">Всё работает прямо в браузере, без регистрации и без рекламы. Берите в ежедневную практику или распечатывайте для занятий.</p>
       </div>
     </section>
 
     <section class="section">
       <div class="container grid-3">
         <a class="tool-card tool-card-lg" href="/tools/worksheets/">
-          <span class="pill pill-coral">Печать / PDF</span>
-          <h2>Генератор китайских прописей</h2>
-          <p>Введите любые иероглифы или выберите набор HSK 1, настройте сетку 田字格 или 米字格, включите пиньинь и сохраните чистый лист А4 в PDF.</p>
-          <span class="link-arrow">Открыть генератор →</span>
+          <div class="tool-icon">田</div>
+          <h2>Генератор прописей PDF</h2>
+          <p>Введите любые иероглифы, выберите сетку 田字格 или 米字格, число клеток для обводки и сохраните чистый лист А4 с QR-кодом Лаоши.</p>
+          <span class="tool-link">Открыть генератор →</span>
         </a>
+
         <a class="tool-card tool-card-lg" href="/tools/pinyin/">
-          <span class="pill pill-green">Разбивка + озвучка</span>
+          <div class="tool-icon">ā</div>
           <h2>Конвертер иероглифов в пиньинь</h2>
-          <p>Вставьте китайский текст — инструмент разобьёт его по словам, расставит тоны с цветовой подсветкой, покажет переводы из базы и озвучит фразу.</p>
-          <span class="link-arrow">Открыть конвертер →</span>
+          <p>Вставьте китайский текст — инструмент точно расставит пиньинь с учётом контекста (银行, 重庆, 音乐), подсветит тоны цветами и озвучит фразу.</p>
+          <span class="tool-link">Открыть конвертер →</span>
         </a>
+
         <a class="tool-card tool-card-lg" href="/tools/level-test/">
-          <span class="pill pill-gold">8 вопросов</span>
-          <h2>Быстрый тест уровня китайского</h2>
-          <p>Проверьте узнавание иероглифов, тоны и базовые разговорные фразы HSK 1–2. В конце — оценка уровня и карточка результата.</p>
-          <span class="link-arrow">Пройти тест →</span>
+          <div class="tool-icon">HSK</div>
+          <h2>Экспресс-тест уровня</h2>
+          <p>8 коротких вопросов про тоны, базовые иероглифы и живые фразы. За 1 минуту покажет ваш текущий уровень и откроет нужный набор в тренажёре.</p>
+          <span class="tool-link">Пройти тест →</span>
         </a>
       </div>
     </section>
@@ -37,85 +52,86 @@ export function renderToolsHub({ origin }) {
 
   return renderLayout({
     title: 'Бесплатные инструменты для изучения китайского — Лаоша',
-    description: 'Генератор китайских прописей в PDF, конвертер иероглифов в пиньинь с тонами и быстрый тест уровня HSK 1–2.',
+    description: 'Генератор китайских прописей PDF, контекстный конвертер иероглифов в пиньинь и экспресс-тест уровня HSK 1–2.',
     activeNav: 'tools',
     canonical: `${origin}/tools/`,
     body,
   });
 }
 
-export function renderWorksheetsTool({ origin, initialWords = '', initialPreset = '' }) {
-  const defaultInput =
-    initialWords ||
-    (initialPreset === 'travel'
-      ? '你好 谢谢 多少钱 火车站 饭店 机场'
-      : '你好 谢谢 再见 中国 学习 老师');
-
+export function renderWorksheetsTool({ origin, initialWords = '你好 谢谢 茶', qrSvg = '' }) {
   const body = `
     <section class="page-head no-print">
       <div class="container">
-        <nav class="breadcrumbs"><a href="/">Лаоша</a> / <a href="/tools/">Инструменты</a> / <span>Прописи PDF</span></nav>
+        <nav class="breadcrumbs"><a href="/">Лаоша</a> / <a href="/tools/">Инструменты</a> / <span>Генератор прописей PDF</span></nav>
         <h1>Генератор китайских прописей PDF</h1>
-        <p class="page-lead">Соберите лист А4 со своими иероглифами, сеткой 田字格 или 米字格, пиньинем и переводом — и сразу сохраните в PDF или отправьте на печать.</p>
+        <p class="page-lead">Введите слова или иероглифы, настройте сетку и нажмите «Печать / Сохранить PDF» — получится чистый лист А4 без меню и лишних элементов.</p>
       </div>
     </section>
 
-    <section class="section">
+    <section class="section ws-section">
       <div class="container">
         <div class="tool-panel no-print" data-worksheets-app>
-          <div class="tool-controls">
+          <div class="field">
+            <label for="ws-input">Иероглифы для прописи (до 12 знаков на лист)</label>
+            <input id="ws-input" type="text" value="${esc(initialWords)}" placeholder="Например: 你好 谢谢 茶 水" />
+          </div>
+          <div class="preset-row">
+            <span class="muted">Быстрые наборы:</span>
+            <button type="button" class="chip-btn" data-ws-preset="你好 谢谢 再见">Приветствия</button>
+            <button type="button" class="chip-btn" data-ws-preset="一二三四五六七八九十">Числа 1–10</button>
+            <button type="button" class="chip-btn" data-ws-preset="茶 水 米饭 咖啡">Еда и напитки</button>
+            <button type="button" class="chip-btn" data-ws-preset="我 你 他 爱 好">Базовые знаки</button>
+          </div>
+
+          <div class="controls-grid">
             <div class="field">
-              <label for="ws-input">Иероглифы или слова (через пробел или с новой строки)</label>
-              <textarea id="ws-input" rows="2" placeholder="Например: 你好 谢谢 老师 学生">${esc(defaultInput)}</textarea>
+              <label for="ws-grid">Тип сетки</label>
+              <select id="ws-grid">
+                <option value="tian">田字格 (крест)</option>
+                <option value="mi" selected>米字格 (крест + диагонали)</option>
+              </select>
             </div>
-            <div class="preset-row">
-              <span class="muted">Готовые наборы:</span>
-              <button type="button" class="chip-btn" data-preset="你好 谢谢 再见 老师 学生 学习">База HSK 1</button>
-              <button type="button" class="chip-btn" data-preset="多少钱 火车站 饭店 机场 请问 谢谢">Поездка в Китай</button>
-              <button type="button" class="chip-btn" data-preset="茶 水 米饭 面条 咖啡 好吃">Кафе и еда</button>
-              <button type="button" class="chip-btn" data-preset="一 二 三 四 五 六 七 八 九 十">Числа 1–10</button>
+            <div class="field">
+              <label for="ws-trace">Клеток для обводки</label>
+              <select id="ws-trace">
+                <option value="2">2 клетки</option>
+                <option value="3" selected>3 клетки</option>
+                <option value="4">4 клетки</option>
+              </select>
             </div>
+            <label class="checkbox-field">
+              <input id="ws-pinyin" type="checkbox" checked />
+              <span>Показывать пиньинь</span>
+            </label>
+            <label class="checkbox-field">
+              <input id="ws-ru" type="checkbox" checked />
+              <span>Показывать перевод</span>
+            </label>
+          </div>
 
-            <div class="controls-grid">
-              <div class="field">
-                <label for="ws-grid">Сетка клеток</label>
-                <select id="ws-grid">
-                  <option value="tian">田字格 (крест)</option>
-                  <option value="mi">米字格 (крест + диагонали)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="ws-trace">Клеток для обводки</label>
-                <select id="ws-trace">
-                  <option value="3" selected>3 клетки с тенью</option>
-                  <option value="5">5 клеток с тенью</option>
-                  <option value="1">1 клетка с тенью</option>
-                </select>
-              </div>
-              <label class="checkbox-field">
-                <input type="checkbox" id="ws-pinyin" checked />
-                <span>Показывать пиньинь</span>
-              </label>
-              <label class="checkbox-field">
-                <input type="checkbox" id="ws-ru" checked />
-                <span>Показывать перевод</span>
-              </label>
-            </div>
-
-            <div class="tool-actions">
-              <button type="button" class="btn btn-primary" id="ws-print-btn">Печать / Сохранить PDF (А4)</button>
-              <span class="muted" id="ws-status">Готово к печати</span>
-            </div>
+          <div class="tool-actions">
+            <button type="button" class="btn btn-primary" id="ws-print-btn">Печать / Сохранить PDF (А4)</button>
+            <span class="muted" id="ws-status"></span>
           </div>
         </div>
 
-        <div class="worksheet-sheet" id="ws-preview" aria-label="Предпросмотр листа прописей А4">
+        <div class="worksheet-sheet" id="ws-sheet" aria-label="Предпросмотр листа прописей А4">
           <div class="ws-sheet-header">
-            <div>
-              <strong>Лаоша · Прописи по китайскому языку</strong>
-              <span class="ws-sheet-sub">Лист А4 · формат для печати и PDF</span>
+            <div class="ws-sheet-brand">
+              <span class="brand-mark ws-print-mark" aria-hidden="true">老</span>
+              <div>
+                <strong>Лаоша — Прописи по китайскому</strong>
+                <span class="ws-sheet-sub">Лист А4 · словарь и озвучка на laosha-cn.ru</span>
+              </div>
             </div>
-            <div class="ws-sheet-meta">Имя: ___________________  Дата: __________</div>
+            <div class="ws-sheet-qr">
+              ${qrSvg ? `<div class="ws-qr-box" aria-label="QR-код тренажёра Лаоша">${qrSvg}</div>` : ''}
+              <div class="ws-qr-meta">
+                <strong>Тренажёр Лаоша</strong>
+                <span>Озвучка и карточки</span>
+              </div>
+            </div>
           </div>
           <div id="ws-rows" class="ws-rows"></div>
         </div>
@@ -124,8 +140,8 @@ export function renderWorksheetsTool({ origin, initialWords = '', initialPreset 
   `;
 
   return renderLayout({
-    title: 'Генератор китайских прописей PDF (А4, 田字格 и 米字格) — Лаоша',
-    description: 'Бесплатный онлайн-генератор прописей китайских иероглифов в PDF с сетками 田字格 и 米字格, пиньинем и русским переводом.',
+    title: 'Генератор китайских прописей PDF (田字格 / 米字格) — Лаоша',
+    description: 'Бесплатный онлайн-генератор прописей для китайских иероглифов: сетки 田字格 и 米字格, пиньинь, перевод и печать в чистый PDF А4.',
     activeNav: 'tools',
     canonical: `${origin}/tools/worksheets/`,
     jsonLd: toolJsonLd(origin, {
@@ -144,7 +160,7 @@ export function renderPinyinTool({ origin }) {
       <div class="container">
         <nav class="breadcrumbs"><a href="/">Лаоша</a> / <a href="/tools/">Инструменты</a> / <span>Конвертер пиньиня</span></nav>
         <h1>Конвертер иероглифов в пиньинь</h1>
-        <p class="page-lead">Вставьте китайское предложение или отдельные слова — сервис разобьёт текст по нашему словарю HSK 1–2, расставит тоны, подскажет перевод и озвучит фразу.</p>
+        <p class="page-lead">Вставьте любое китайское предложение — сервис точно расставит пиньинь с учётом контекста и многозначных чтений (银行, 重庆, 音乐), подсветит тоны цветами и озвучит фразу.</p>
       </div>
     </section>
 
@@ -153,21 +169,23 @@ export function renderPinyinTool({ origin }) {
         <div class="tool-panel" data-pinyin-app>
           <div class="field">
             <label for="py-input">Китайский текст</label>
-            <textarea id="py-input" rows="3" placeholder="Вставьте иероглифы, например: 你好！我是学生，我喜欢喝茶。">你好！我是学生，我喜欢喝茶。</textarea>
+            <textarea id="py-input" rows="3" placeholder="Вставьте иероглифы, например: 你好！我去银行和重庆听音乐。">你好！我是学生，我喜欢喝茶。</textarea>
           </div>
           <div class="preset-row">
             <span class="muted">Примеры:</span>
             <button type="button" class="chip-btn" data-py-sample="你好！我是学生，我喜欢喝茶。">Приветствие и чай</button>
-            <button type="button" class="chip-btn" data-py-sample="请问，火车站在哪儿？谢谢你！">Спросить дорогу</button>
-            <button type="button" class="chip-btn" data-py-sample="今天天气很好，我们去吃饭吧。">Погода и ужин</button>
+            <button type="button" class="chip-btn" data-py-sample="我去银行，然后去重庆听音乐。">Банк, Чунцин, музыка</button>
+            <button type="button" class="chip-btn" data-py-sample="我想去睡觉，明天见！">Хочу спать</button>
+            <button type="button" class="chip-btn" data-py-sample="请问，去火车站怎么走？">Как пройти к вокзалу</button>
           </div>
+
           <div class="tool-actions">
-            <label class="checkbox-field">
-              <input type="checkbox" id="py-colors" checked />
-              <span>Подсвечивать тоны цветом</span>
+            <button type="button" class="btn btn-primary" id="py-speak-btn">▶ Произнести фразу (zh-CN)</button>
+            <button type="button" class="btn btn-outline" id="py-copy-btn">Скопировать пиньинь</button>
+            <label class="checkbox-field" style="margin-left:auto;">
+              <input id="py-colors" type="checkbox" checked />
+              <span>Цвета тонов</span>
             </label>
-            <button type="button" class="btn btn-primary btn-sm" id="py-speak-btn">▶ Озвучить весь текст</button>
-            <button type="button" class="btn btn-outline btn-sm" id="py-copy-btn">Скопировать пиньинь</button>
           </div>
 
           <div class="tone-legend">
@@ -178,14 +196,16 @@ export function renderPinyinTool({ origin }) {
             <span class="tone-0">нейтральный</span>
           </div>
 
+          <div id="py-warning" class="alert alert-error" hidden></div>
+
           <div class="pinyin-output-card">
-            <div class="eyebrow">Разбор по словам</div>
+            <div class="direct-answer-label">Разбор по словам и иероглифам</div>
             <div id="py-tokens" class="pinyin-tokens"></div>
           </div>
 
           <div class="pinyin-plain-card">
-            <div class="eyebrow">Строка пиньиня</div>
-            <div id="py-plain" class="pinyin-plain-text"></div>
+            <div class="direct-answer-label">Чистый пиньинь для копирования</div>
+            <div id="py-plain" class="pinyin-plain"></div>
           </div>
         </div>
       </div>
@@ -193,13 +213,13 @@ export function renderPinyinTool({ origin }) {
   `;
 
   return renderLayout({
-    title: 'Конвертер китайских иероглифов в пиньинь с тонами и озвучкой — Лаоша',
-    description: 'Бесплатный конвертер китайского текста в пиньинь: разбивка по словам, цветовые тоны, перевод HSK 1–2 и озвучка.',
+    title: 'Конвертер китайских иероглифов в пиньинь с тонами — Лаоша',
+    description: 'Онлайн-конвертер китайского текста в пиньинь с контекстным распознаванием многозначных иероглифов, подсветкой тонов, переводом и озвучкой.',
     activeNav: 'tools',
     canonical: `${origin}/tools/pinyin/`,
     jsonLd: toolJsonLd(origin, {
       name: 'Конвертер иероглифов в пиньинь — Лаоша',
-      description: 'Разбивка китайского текста на слова с пиньинем, цветовой подсветкой тонов и переводом.',
+      description: 'Контекстная разбивка китайского текста в пиньинь с тонами и озвучкой.',
       path: '/tools/pinyin/',
     }),
     body,
@@ -212,19 +232,15 @@ export function renderLevelTestTool({ origin }) {
     <section class="page-head">
       <div class="container">
         <nav class="breadcrumbs"><a href="/">Лаоша</a> / <a href="/tools/">Инструменты</a> / <span>Тест уровня</span></nav>
-        <h1>Быстрый тест уровня китайского</h1>
-        <p class="page-lead">8 коротких вопросов на иероглифы, тоны и разговорные фразы HSK 1–2. Займёт около двух минут.</p>
+        <h1>Экспресс-тест уровня китайского</h1>
+        <p class="page-lead">8 коротких вопросов про тоны, базовые иероглифы и живые фразы. Без регистрации — результат и рекомендация сразу после последнего ответа.</p>
       </div>
     </section>
 
     <section class="section">
       <div class="container">
-        <div class="quiz-shell" id="level-test-app">
-          <div class="quiz-progress-bar"><div class="quiz-progress-fill" id="lt-progress" style="width:12.5%"></div></div>
-          <div class="quiz-meta">
-            <span id="lt-step">Вопрос 1 из 8</span>
-            <span id="lt-category" class="pill pill-ink">HSK 1</span>
-          </div>
+        <div class="level-test-card" id="level-test-app">
+          <div class="lt-progress-bar"><div class="lt-progress-fill" id="lt-progress" style="width: 12%;"></div></div>
           <div id="lt-stage"></div>
         </div>
       </div>
@@ -232,13 +248,13 @@ export function renderLevelTestTool({ origin }) {
   `;
 
   return renderLayout({
-    title: 'Быстрый тест уровня китайского языка (HSK 1–2) — Лаоша',
-    description: 'Бесплатный онлайн-тест на 8 вопросов для оценки базового уровня китайского языка: иероглифы, тоны и живые фразы.',
+    title: 'Онлайн-тест уровня китайского языка (HSK 1–2) — Лаоша',
+    description: 'Бесплатный экспресс-тест уровня китайского за 1 минуту: проверка иероглифов, тонов и базовых фраз.',
     activeNav: 'tools',
     canonical: `${origin}/tools/level-test/`,
     jsonLd: toolJsonLd(origin, {
-      name: 'Быстрый тест уровня китайского — Лаоша',
-      description: 'Интерактивный тест из 8 вопросов для оценки уровня HSK 1–2.',
+      name: 'Экспресс-тест уровня китайского — Лаоша',
+      description: 'Онлайн-тест из 8 вопросов для определения стартового уровня китайского языка.',
       path: '/tools/level-test/',
     }),
     body,

@@ -1,63 +1,177 @@
 import { esc, formatRuDate, renderLayout, renderMarkdownLite } from './layout.js';
 import { pinyinPerCharacter } from '../../shared/pinyin.js';
-import { articleJsonLd, websiteJsonLd, wordJsonLd } from '../seo.js';
+
+function wordJsonLd(origin, word) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'DefinedTerm',
+    name: `${word.hanzi} (${word.pinyin})`,
+    termCode: word.hanzi,
+    description: `Китайское слово ${word.hanzi} (${word.pinyin}) переводится на русский как «${word.ru}». Уровень HSK ${word.hsk}.`,
+    inDefinedTermSet: `${origin}/dictionary/`,
+    url: `${origin}/dictionary/${encodeURIComponent(word.slug)}`,
+  };
+}
+
+function deckJsonLd(origin, deck) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'DefinedTermSet',
+    name: `${deck.title} — набор китайских слов Лаоша`,
+    description: deck.description,
+    url: `${origin}/decks/${encodeURIComponent(deck.slug)}/`,
+    hasDefinedTerm: deck.words.map((w) => ({
+      '@type': 'DefinedTerm',
+      name: `${w.hanzi} (${w.pinyin})`,
+      description: w.ru,
+      url: `${origin}/dictionary/${encodeURIComponent(w.slug)}`,
+    })),
+  };
+}
+
+function articleJsonLd(origin, article) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: article.title,
+    description: article.excerpt,
+    dateModified: article.updated_at,
+    author: { '@type': 'Organization', name: 'Редакция Лаоши' },
+    publisher: { '@type': 'Organization', name: 'Лаоша', url: origin },
+    mainEntityOfPage: `${origin}/journal/${encodeURIComponent(article.slug)}`,
+  };
+}
 
 function tianGridSvg(char) {
-  return `<svg class="hanzi-grid-svg" viewBox="0 0 100 100" aria-label="Иероглиф ${esc(char)}">
-    <rect x="2" y="2" width="96" height="96" rx="6" fill="#FAF9F6" stroke="#D8D2C7" stroke-width="2" />
-    <line x1="50" y1="2" x2="50" y2="98" stroke="#E8E4DC" stroke-width="1.2" stroke-dasharray="4 4" />
-    <line x1="2" y1="50" x2="98" y2="50" stroke="#E8E4DC" stroke-width="1.2" stroke-dasharray="4 4" />
-    <text x="50" y="68" text-anchor="middle" font-size="58" font-family="'Noto Sans SC', sans-serif" fill="#20232B">${esc(char)}</text>
+  return `<svg class="tian-grid-svg" viewBox="0 0 100 100" aria-hidden="true">
+    <rect x="2" y="2" width="96" height="96" rx="6" fill="#FFFFFF" stroke="#D8D2C5" stroke-width="2" />
+    <line x1="50" y1="2" x2="50" y2="98" stroke="#E5E0D6" stroke-width="1.2" stroke-dasharray="4 4" />
+    <line x1="2" y1="50" x2="98" y2="50" stroke="#E5E0D6" stroke-width="1.2" stroke-dasharray="4 4" />
+    <line x1="2" y1="2" x2="98" y2="98" stroke="#EFECE4" stroke-width="1" stroke-dasharray="3 4" />
+    <line x1="98" y1="2" x2="2" y2="98" stroke="#EFECE4" stroke-width="1" stroke-dasharray="3 4" />
+    <text x="50" y="72" text-anchor="middle" font-size="60" font-family="'Noto Sans SC', sans-serif" fill="#111318">${esc(char)}</text>
   </svg>`;
 }
 
-export function renderHomePage({ origin, settings, stats, daily, articles, featuredWords }) {
+export function renderHomePage({ origin, settings, stats, daily, articles, featuredWords, popularWords = [], decks = [] }) {
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'Лаоша — китайский язык с нуля',
+      url: origin,
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${origin}/search?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: 'Лаоша',
+      url: origin,
+    },
+  ];
+
+  const popularStrip = popularWords.length ? popularWords : featuredWords.slice(0, 8);
+
   const body = `
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <div class="eyebrow">Открытая база · ${stats.words} проверенных слов HSK 1–2</div>
-          <h1>${esc(settings.hero_title)}</h1>
-          <p class="hero-lead">${esc(settings.hero_subtitle)}</p>
+          <div class="eyebrow">Китайский без зубрежки · словарь, инструменты и тренажёр</div>
+          <h1 class="hero-title">${esc(settings.hero_title)}</h1>
+          <p class="hero-sub">${esc(settings.hero_subtitle)}</p>
 
-          <form class="search-box" action="/search" method="GET" role="search" data-live-search>
+          <form class="hero-search" action="/search" method="GET" role="search" data-live-search>
             <input
-              class="search-input"
               type="search"
               name="q"
-              placeholder="Иероглиф, пиньинь или вопрос: например, 你好, xiexie, как сказать спасибо"
+              placeholder="Найти слово: 你好, nihao или чай..."
               autocomplete="off"
               aria-label="Поиск по словарю Лаоши"
             />
-            <button class="btn btn-primary" type="submit">Найти</button>
+            <button type="submit" class="btn btn-primary">Найти</button>
             <div class="search-dropdown" data-search-dropdown hidden></div>
           </form>
 
-          <div class="search-hints">
-            <span>Попробуйте:</span>
-            <a href="/dictionary/nihao">你好</a>
-            <a href="/dictionary/xiexie">xièxie</a>
-            <a href="/search?q=%D1%87%D0%B0%D0%B9">чай</a>
-            <a href="/search?q=%D0%BA%D0%B0%D0%BA%20%D1%81%D0%BA%D0%B0%D0%B7%D0%B0%D1%82%D1%8C%20%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82">как сказать привет</a>
+          <div class="hero-cta-row">
+            <a class="btn btn-primary" href="/go/web?startapp=quiz&from=hero" target="_blank" rel="noopener">Начать бесплатно в тренажёре</a>
+            <a class="btn btn-outline" href="/tools/">Словарь и инструменты</a>
+          </div>
+
+          <div class="hero-stats-inline">
+            <span><strong>${stats.words}</strong> проверенных слов HSK 1–2</span>
+            <span class="dot-sep">·</span>
+            <span><strong>38</strong> коротких уроков в приложении</span>
+            <span class="dot-sep">·</span>
+            <span><strong>3</strong> бесплатных инструмента</span>
           </div>
         </div>
 
-        <div class="hero-visual">
-          <div class="hero-card">
-            <img class="hero-mascot" src="/img/laosha-teach.png" alt="Лаоша — персонаж платформы изучения китайского" width="220" height="220" />
-            <div class="hero-stats-row">
-              <div class="mini-stat">
-                <strong>${stats.words}</strong>
-                <span>слов с примерами</span>
-              </div>
-              <div class="mini-stat">
-                <strong>3</strong>
-                <span>бесплатных инструмента</span>
-              </div>
-              <div class="mini-stat">
-                <strong>0 ₽</strong>
-                <span>без регистрации</span>
-              </div>
+        <div class="hero-mascot-stage" aria-label="Журавль Лаоша с чашкой чая">
+          <div class="mascot-aura" aria-hidden="true"></div>
+          <svg class="tea-steam" viewBox="0 0 80 60" aria-hidden="true">
+            <path class="steam-line s1" d="M22 54 C16 40, 28 28, 22 10" fill="none" stroke="#D8B16B" stroke-width="2.5" stroke-linecap="round" />
+            <path class="steam-line s2" d="M40 56 C34 40, 48 26, 40 6" fill="none" stroke="#EF604E" stroke-width="2.5" stroke-linecap="round" />
+            <path class="steam-line s3" d="M58 54 C52 40, 64 28, 58 12" fill="none" stroke="#338568" stroke-width="2.5" stroke-linecap="round" />
+          </svg>
+          <img class="hero-mascot-open" src="/img/laosha-tea.png" alt="Журавль Лаоша с чашкой чая" width="320" height="320" />
+          <div class="mascot-floating-chip">
+            <span class="zh">你好!</span>
+            <span>Учимся по 5 минут в день</span>
+          </div>
+        </div>
+      </div>
+
+      ${popularStrip.length ? `
+      <div class="container">
+        <div class="popular-strip">
+          <span class="popular-label">Часто ищут:</span>
+          <div class="popular-pills">
+            ${popularStrip
+              .map(
+                (w) => `<a class="popular-pill" href="/dictionary/${encodeURIComponent(w.slug)}">
+                  <span class="zh">${esc(w.hanzi)}</span>
+                  <span class="popular-pill-ru">${esc(w.ru.split(/[;,]/)[0])}</span>
+                </a>`,
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>` : ''}
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Попробуй прямо сейчас</div>
+            <h2>Иероглиф дня</h2>
+          </div>
+          <a class="section-link" href="/dictionary/">Открыть весь словарь (${stats.words}) →</a>
+        </div>
+
+        <div class="daily-card" data-daily-quiz data-correct="${daily.correct_index}">
+          <div class="daily-hanzi-col">
+            <div class="daily-hanzi zh">${esc(daily.hanzi)}</div>
+            <div class="daily-pinyin">${esc(daily.pinyin)}</div>
+            <button class="btn-audio" type="button" data-speak="${esc(daily.hanzi)}">▶ Послушать произношение</button>
+          </div>
+          <div class="daily-quiz-col">
+            <p class="daily-question">${esc(daily.question)}</p>
+            <div class="daily-options">
+              ${daily.options
+                .map(
+                  (opt, idx) =>
+                    `<button class="quiz-option" type="button" data-quiz-opt="${idx}">${esc(opt)}</button>`,
+                )
+                .join('')}
+            </div>
+            <div class="daily-feedback" data-quiz-feedback hidden>
+              <strong></strong>
+              <p>${esc(daily.explanation)}</p>
             </div>
           </div>
         </div>
@@ -68,109 +182,163 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
       <div class="container">
         <div class="section-head">
           <div>
-            <h2>Бесплатные инструменты</h2>
-            <p class="muted">Польза за 10 секунд прямо в браузере — без аккаунта и подписок.</p>
+            <div class="eyebrow">Выберите свой сценарий</div>
+            <h2>С чего начать китайский сегодня</h2>
           </div>
-          <a class="link-arrow" href="/tools/">Все инструменты →</a>
         </div>
-        <div class="grid-4">
-          <a class="tool-card" href="/tools/worksheets/">
-            <span class="pill pill-coral">PDF · А4</span>
-            <h3>Прописи PDF</h3>
-            <p>Генератор китайских прописей с сетками 田字格 и 米字格, пиньинем и переводом.</p>
+
+        <div class="grid-3">
+          <a class="goal-card" href="/decks/hsk1-starter/">
+            <span class="pill pill-green">Старт с нуля</span>
+            <h3>С нуля за 5 минут в день</h3>
+            <p>12 первых опорных слов, из которых уже сегодня соберёте живые фразы о себе и простые вопросы.</p>
+            <span class="tool-link">Открыть стартовый набор →</span>
           </a>
-          <a class="tool-card" href="/tools/pinyin/">
-            <span class="pill pill-green">Тоны + звук</span>
-            <h3>Конвертер пиньиня</h3>
-            <p>Вставьте китайскую фразу — получите разбивку по словам, тоны цветом и озвучку.</p>
+
+          <a class="goal-card" href="/decks/first-trip-china/">
+            <span class="pill pill-coral">В дорогу</span>
+            <h3>В поездку и кафе в Китае</h3>
+            <p>Фразы, которые реально выручают на кассе, в метро, отеле и когда нужно заказать еду без жестов.</p>
+            <span class="tool-link">Открыть набор путешественника →</span>
           </a>
-          <a class="tool-card" href="/tools/level-test/">
-            <span class="pill pill-gold">2 минуты</span>
-            <h3>Тест уровня</h3>
-            <p>8 практических вопросов по HSK 1–2 и живой речи с понятным результатом.</p>
-          </a>
-          <a class="tool-card" href="/dictionary/">
-            <span class="pill pill-ink">${stats.words} слов</span>
-            <h3>Публичный словарь</h3>
-            <p>Проверенные карточки HSK 1–2 с разбором по знакам, примерами и озвучкой.</p>
+
+          <a class="goal-card" href="/hsk/">
+            <span class="pill pill-ink">HSK 1–2</span>
+            <h3>Подготовка к HSK 1–2</h3>
+            <p>38 структурированных уроков, ${stats.words} проверенных слов, прописи А4 и быстрый тест уровня.</p>
+            <span class="tool-link">Смотреть программу HSK →</span>
           </a>
         </div>
       </div>
     </section>
 
     <section class="section section-alt">
-      <div class="container split-2">
-        <div class="daily-card" data-daily-quiz data-correct="${daily.correct_index}">
-          <div class="eyebrow">Иероглиф дня</div>
-          <div class="daily-top">
-            <div>
-              <div class="daily-hanzi zh">${esc(daily.hanzi)}</div>
-              <div class="daily-pinyin">${esc(daily.pinyin)}</div>
-            </div>
-            <button class="btn-audio" type="button" data-speak="${esc(daily.hanzi)}" aria-label="Произнести ${esc(daily.hanzi)}">
-              ▶ Озвучить
-            </button>
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Бесплатно и без регистрации</div>
+            <h2>Инструменты, которые экономят часы</h2>
           </div>
-          <p class="daily-question">${esc(daily.question)}</p>
-          <div class="daily-options">
-            ${daily.options
-              .map(
-                (opt, i) =>
-                  `<button class="daily-opt" type="button" data-quiz-opt="${i}">${esc(opt)}</button>`,
-              )
-              .join('')}
-          </div>
-          <div class="daily-feedback" data-quiz-feedback hidden>
-            <strong></strong>
-            <p>${esc(daily.explanation)}</p>
-          </div>
+          <a class="section-link" href="/tools/">Все инструменты →</a>
         </div>
 
-        <div class="paths-card">
-          <div class="eyebrow">С чего начать</div>
-          <h2>Выберите свою цель</h2>
-          <div class="path-list">
-            <a class="path-item" href="/decks/#hsk1-starter">
-              <div>
-                <strong>С нуля</strong>
-                <span>12 опорных слов и прописи, чтобы не утонуть в первую неделю.</span>
-              </div>
-              <span class="arrow">→</span>
-            </a>
-            <a class="path-item" href="/hsk/">
-              <div>
-                <strong>Подготовка к HSK 1–2</strong>
-                <span>${stats.hsk1} слов HSK 1 и ${stats.hsk2} слов HSK 2 + быстрый тест уровня.</span>
-              </div>
-              <span class="arrow">→</span>
-            </a>
-            <a class="path-item" href="/decks/#first-trip-china">
-              <div>
-                <strong>Поездка в Китай</strong>
-                <span>Касса, кафе, вокзал и базовые вопросы, которые спасают в очереди.</span>
-              </div>
-              <span class="arrow">→</span>
-            </a>
-            <a class="path-item" href="/decks/#cdrama-phrases">
-              <div>
-                <strong>Дорамы и живая речь</strong>
-                <span>Фразы из китайских сериалов, которые звучат в каждой второй серии.</span>
-              </div>
-              <span class="arrow">→</span>
-            </a>
-          </div>
+        <div class="grid-3">
+          <a class="tool-card" href="/tools/worksheets/">
+            <div class="tool-icon">田</div>
+            <h3>Генератор прописей PDF</h3>
+            <p>Соберите чистый лист А4 с сетками 田字格 и 米字格, пиньинем и QR-кодом для печати.</p>
+            <span class="tool-link">Сделать прописи →</span>
+          </a>
+
+          <a class="tool-card" href="/tools/pinyin/">
+            <div class="tool-icon">ā</div>
+            <h3>Конвертер в пиньинь</h3>
+            <p>Вставьте китайский текст — покажем точный пиньинь с учётом контекста, цвета тонов и озвучку.</p>
+            <span class="tool-link">Разобрать текст →</span>
+          </a>
+
+          <a class="tool-card" href="/tools/level-test/">
+            <div class="tool-icon">HSK</div>
+            <h3>Экспресс-тест уровня</h3>
+            <p>8 коротких вопросов за 1 минуту: определим ориентир и подскажем, с какого урока начать.</p>
+            <span class="tool-link">Пройти тест →</span>
+          </a>
         </div>
       </div>
     </section>
 
     <section class="section">
+      <div class="container app-preview-grid">
+        <div class="app-preview-copy">
+          <div class="eyebrow">Внутри тренажёра Лаоша</div>
+          <h2>Личный тренажёр, который всегда под рукой</h2>
+          <p class="muted">Сайт помогает найти слово, разобрать текст и распечатать прописи. А в приложении Лаоши эти слова превращаются в привычку — без скучных учебников.</p>
+          <ul class="feature-check-list">
+            <li><strong>38 коротких уроков</strong> — от тонов до живых диалогов в кафе и дорамах</li>
+            <li><strong>Карточки и свой словарь</strong> — добавляйте любые слова с сайта в один клик</li>
+            <li><strong>Письмо пальцем и мини-игры</strong> — маджонг, фонарики и аркада на тоны</li>
+            <li><strong>Работает везде</strong> — в браузере, Telegram и MAX без установки</li>
+          </ul>
+          <div class="hero-cta-row">
+            <a class="btn btn-primary" href="/go/web?startapp=quiz&from=home-preview" target="_blank" rel="noopener">Открыть в браузере</a>
+            <a class="btn btn-outline" href="/go/telegram?startapp=quiz&from=home-preview" target="_blank" rel="noopener">Telegram</a>
+            <a class="btn btn-outline" href="/go/max?startapp=quiz&from=home-preview" target="_blank" rel="noopener">MAX</a>
+          </div>
+        </div>
+
+        <div class="phone-mockup" aria-label="Превью приложения Лаоша">
+          <div class="phone-notch" aria-hidden="true"></div>
+          <div class="phone-screen">
+            <div class="phone-top-bar">
+              <span class="phone-brand"><span class="zh">老</span> Лаоша</span>
+              <span class="phone-streak">🔥 5 дней</span>
+            </div>
+            <div class="phone-card-demo">
+              <div class="phone-card-badge">Урок 4 · Кафе и еда</div>
+              <div class="phone-card-zh zh">喝茶</div>
+              <div class="phone-card-py">hē chá</div>
+              <div class="phone-card-ru">пить чай</div>
+              <div class="phone-card-btns">
+                <button type="button" class="btn-audio btn-audio-sm" data-speak="喝茶">▶ Озвучка</button>
+                <span class="phone-pill">HSK 1</span>
+              </div>
+            </div>
+            <div class="phone-mini-grid">
+              <div class="phone-mini-tile">
+                <strong>38 уроков</strong>
+                <span>по 5–7 мин</span>
+              </div>
+              <div class="phone-mini-tile">
+                <strong>Прописи</strong>
+                <span>черты пальцем</span>
+              </div>
+              <div class="phone-mini-tile">
+                <strong>Игры</strong>
+                <span>тоны и маджонг</span>
+              </div>
+              <div class="phone-mini-tile">
+                <strong>Словарь</strong>
+                <span>свои наборы</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    ${decks.length ? `
+    <section class="section section-alt">
       <div class="container">
         <div class="section-head">
           <div>
-            <h2>Популярные слова из словаря</h2>
-            <p class="muted">Каждая страница проверена редакцией и готова к добавлению в тренажёр.</p>
+            <div class="eyebrow">Готовые колоды</div>
+            <h2>Тематические наборы слов</h2>
           </div>
-          <a class="link-arrow" href="/dictionary/">Открыть весь словарь →</a>
+          <a class="section-link" href="/decks/">Все наборы →</a>
+        </div>
+        <div class="grid-2">
+          ${decks
+            .map(
+              (d) => `<a class="deck-preview-card" href="/decks/${encodeURIComponent(d.slug)}/">
+                <div class="word-badges"><span class="pill pill-coral">${esc(d.badge)}</span><span class="muted">${d.wordSlugs.length} слов</span></div>
+                <h3>${esc(d.title)}</h3>
+                <p class="muted">${esc(d.description)}</p>
+                <span class="tool-link">Открыть набор →</span>
+              </a>`,
+            )
+            .join('')}
+        </div>
+      </div>
+    </section>` : ''}
+
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Публичная база</div>
+            <h2>Популярные слова из словаря HSK 1–2</h2>
+          </div>
+          <a class="section-link" href="/dictionary/">Все ${stats.words} слов →</a>
         </div>
         <div class="word-grid">
           ${featuredWords
@@ -189,42 +357,23 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
       </div>
     </section>
 
-    <section class="section section-dark">
-      <div class="container app-banner">
-        <div class="app-banner-copy">
-          <div class="eyebrow eyebrow-light">Ежедневный тренажёр</div>
-          <h2>Закрепляйте слова в приложении Лаоша</h2>
-          <p>Интервальное повторение, карточки, тренировка тонов, письмо от руки и собственные наборы слов. Работает в браузере и как мини-приложение в Telegram и MAX.</p>
-          <div class="app-buttons">
-            <a class="btn btn-primary" href="/go/web?from=home-banner" target="_blank" rel="noopener">Открыть в браузере</a>
-            <a class="btn btn-dark-outline" href="/go/telegram?from=home-banner" target="_blank" rel="noopener">Telegram Mini App</a>
-            <a class="btn btn-dark-outline" href="/go/max?from=home-banner" target="_blank" rel="noopener">Открыть в MAX</a>
-          </div>
-        </div>
-        <div class="app-banner-art">
-          <img src="/img/laosha-happy.png" alt="Лаоша приглашает в тренажёр" width="180" height="180" />
-        </div>
-      </div>
-    </section>
-
-    <section class="section">
+    <section class="section section-alt">
       <div class="container">
         <div class="section-head">
           <div>
-            <h2>Из журнала</h2>
-            <p class="muted">Короткие разборы тонов, прописей и фраз из китайских дорам.</p>
+            <div class="eyebrow">Журнал Лаоши</div>
+            <h2>Короткие разборы без занудства</h2>
           </div>
-          <a class="link-arrow" href="/journal/">Все статьи →</a>
+          <a class="section-link" href="/journal/">Все статьи →</a>
         </div>
         <div class="grid-3">
           ${articles
-            .slice(0, 3)
             .map(
               (a) => `<a class="article-card" href="/journal/${encodeURIComponent(a.slug)}">
-                <span class="pill pill-ink">${esc(a.tag)}</span>
+                <div class="article-tag">${esc(a.tag)}</div>
                 <h3>${esc(a.title)}</h3>
                 <p>${esc(a.excerpt)}</p>
-                <div class="article-meta">${a.read_minutes} мин · обновлено ${formatRuDate(a.updated_at)}</div>
+                <div class="article-meta">${a.read_minutes} мин чтения</div>
               </a>`,
             )
             .join('')}
@@ -234,11 +383,11 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
   `;
 
   return renderLayout({
-    title: 'Лаоша — словарь китайского языка HSK 1–2, прописи PDF и тренажёр',
+    title: 'Лаоша — словарь китайского HSK 1–2, прописи PDF и тренажёр',
     description: settings.hero_subtitle,
     activeNav: 'home',
     canonical: `${origin}/`,
-    jsonLd: websiteJsonLd(origin),
+    jsonLd,
     body,
   });
 }
@@ -248,10 +397,10 @@ export function renderSearchPage({ origin, query, results }) {
     <section class="page-head">
       <div class="container">
         <div class="eyebrow">Поиск по словарю</div>
-        <h1>${query ? `Результаты по запросу «${esc(query)}»` : 'Поиск китайских слов'}</h1>
-        <form class="search-box search-box-wide" action="/search" method="GET" role="search">
-          <input class="search-input" type="search" name="q" value="${esc(query)}" placeholder="Введите иероглиф, пиньинь или русское слово..." />
-          <button class="btn btn-primary" type="submit">Найти</button>
+        <h1>${query ? `Результаты для «${esc(query)}»` : 'Поиск по словарю Лаоши'}</h1>
+        <form class="hero-search" action="/search" method="GET" role="search">
+          <input type="search" name="q" value="${esc(query)}" placeholder="Введите иероглиф, пиньинь или перевод..." />
+          <button type="submit" class="btn btn-primary">Найти</button>
         </form>
       </div>
     </section>
@@ -259,32 +408,31 @@ export function renderSearchPage({ origin, query, results }) {
     <section class="section">
       <div class="container">
         ${
-          !query
-            ? '<p class="muted">Введите иероглиф (например, 谢谢), пиньинь (xiexie) или русский перевод (спасибо).</p>'
-            : results.length
-            ? `<p class="muted">Найдено совпадений: <strong>${results.length}</strong></p>
-              <div class="word-grid">
-                ${results
-                  .map(
-                    (w) => `<a class="word-card" href="/dictionary/${encodeURIComponent(w.slug)}">
-                      <div class="word-card-top">
-                        <span class="word-hanzi zh">${esc(w.hanzi)}</span>
-                        <span class="badge-hsk">HSK ${w.hsk}</span>
-                      </div>
-                      <div class="word-pinyin">${esc(w.pinyin)}</div>
-                      <div class="word-ru">${esc(w.ru)}</div>
-                    </a>`,
-                  )
-                  .join('')}
-              </div>`
-            : `<div class="empty-state">
-                <h2>По запросу «${esc(query)}» пока ничего нет</h2>
-                <p>Мы уже записали этот запрос в список редакции — добавим слово или разбор в ближайшем обновлении словаря.</p>
-                <div class="empty-actions">
-                  <a class="btn btn-primary" href="/dictionary/">Открыть весь словарь</a>
-                  <a class="btn btn-outline" href="/tools/pinyin/">Попробовать конвертер пиньиня</a>
-                </div>
-              </div>`
+          results.length > 0
+            ? `<p class="muted" style="margin-bottom:1.25rem;">Найдено слов: <strong>${results.length}</strong></p>
+               <div class="word-grid">
+                 ${results
+                   .map(
+                     (w) => `<a class="word-card" href="/dictionary/${encodeURIComponent(w.slug)}">
+                       <div class="word-card-top">
+                         <span class="word-hanzi zh">${esc(w.hanzi)}</span>
+                         <span class="badge-hsk">HSK ${w.hsk}</span>
+                       </div>
+                       <div class="word-pinyin">${esc(w.pinyin)}</div>
+                       <div class="word-ru">${esc(w.ru)}</div>
+                     </a>`,
+                   )
+                   .join('')}
+               </div>`
+            : `<div class="empty-box">
+                 <img src="/img/laosha-teach.png" alt="Лаоша записывает слово" width="110" height="110" />
+                 <h2>Пока нет такого слова в словаре</h2>
+                 <p>Мы автоматически записали ваш запрос «${esc(query)}» — редакция Лаоши скоро добавит карточку с озвучкой и примерами.</p>
+                 <div class="empty-actions">
+                   <a class="btn btn-primary" href="/tools/pinyin/">Проверить в конвертере пиньиня</a>
+                   <a class="btn btn-outline" href="/dictionary/">Открыть весь словарь</a>
+                 </div>
+               </div>`
         }
       </div>
     </section>
@@ -293,7 +441,6 @@ export function renderSearchPage({ origin, query, results }) {
   return renderLayout({
     title: query ? `Поиск «${query}» — Словарь Лаоша` : 'Поиск по словарю — Лаоша',
     activeNav: 'dictionary',
-    canonical: `${origin}/search`,
     noindex: true,
     body,
   });
@@ -303,20 +450,20 @@ export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
   const body = `
     <section class="page-head">
       <div class="container">
-        <div class="eyebrow">Публичный словарь · ${stats.words} проверенных слов</div>
-        <h1>Словарь китайского языка HSK 1–2</h1>
-        <p class="page-lead">Иероглифы с точным пиньинем, озвучкой, примерами употребления и быстрым переходом в прописи или тренажёр.</p>
+        <div class="eyebrow">Открытая база слов</div>
+        <h1>Словарь китайского языка</h1>
+        <p class="page-lead">Проверенные карточки HSK 1–2: тоны, разбор по иероглифам, озвучка и живые примеры.</p>
 
         <div class="filter-bar">
           <div class="filter-pills">
-            <a class="filter-pill${!hsk ? ' is-active' : ''}" href="/dictionary/${q ? '?q=' + encodeURIComponent(q) : ''}">Все (${stats.words})</a>
-            <a class="filter-pill${hsk === 1 ? ' is-active' : ''}" href="/dictionary/?hsk=1${q ? '&q=' + encodeURIComponent(q) : ''}">HSK 1 (${stats.hsk1})</a>
-            <a class="filter-pill${hsk === 2 ? ' is-active' : ''}" href="/dictionary/?hsk=2${q ? '&q=' + encodeURIComponent(q) : ''}">HSK 2 (${stats.hsk2})</a>
+            <a class="pill${!hsk ? ' is-active' : ''}" href="/dictionary/">Все (${stats.words})</a>
+            <a class="pill${hsk === 1 ? ' is-active' : ''}" href="/dictionary/?hsk=1">HSK 1 (${stats.hsk1})</a>
+            <a class="pill${hsk === 2 ? ' is-active' : ''}" href="/dictionary/?hsk=2">HSK 2 (${stats.hsk2})</a>
           </div>
           <form class="inline-search" action="/dictionary/" method="GET">
             ${hsk ? `<input type="hidden" name="hsk" value="${hsk}" />` : ''}
-            <input type="search" name="q" value="${esc(q)}" placeholder="Фильтр по слову..." aria-label="Фильтр по словарю" />
-            <button class="btn btn-sm btn-outline" type="submit">Найти</button>
+            <input type="search" name="q" value="${esc(q)}" placeholder="Фильтр по словам..." />
+            <button class="btn btn-outline btn-sm" type="submit">Искать</button>
           </form>
         </div>
       </div>
@@ -324,7 +471,7 @@ export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
 
     <section class="section">
       <div class="container">
-        <p class="muted" style="margin-bottom:1rem;">Показано слов: <strong>${words.length}</strong>${total > words.length ? ` из ${total}` : ''}</p>
+        <p class="muted" style="margin-bottom:1.2rem;">Показано слов: <strong>${words.length}</strong> из ${total}</p>
         <div class="word-grid">
           ${words
             .map(
@@ -344,8 +491,8 @@ export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
   `;
 
   return renderLayout({
-    title: hsk ? `Словарь китайского языка HSK ${hsk} — Лаоша` : 'Публичный словарь китайского языка HSK 1–2 — Лаоша',
-    description: `${stats.words} проверенных китайских слов уровней HSK 1 и HSK 2 с пиньинем, переводом, озвучкой и примерами.`,
+    title: hsk ? `Словарь HSK ${hsk} — Лаоша` : 'Словарь китайского языка HSK 1–2 — Лаоша',
+    description: `${stats.words} китайских слов с пиньинем, озвучкой и примерами предложений.`,
     activeNav: 'dictionary',
     canonical: `${origin}/dictionary/`,
     body,
@@ -358,6 +505,8 @@ export function renderWordPage({ origin, word, related }) {
   const directAnswer = `Китайское слово ${word.hanzi} (${word.pinyin}) переводится на русский как «${word.ru}». Это ${word.pos} уровня HSK ${word.hsk}${
     word.examples[0] ? `. Пример в живой речи: «${word.examples[0].zh}» (${word.examples[0].py}) — «${word.examples[0].ru}»` : ''
   }.`;
+
+  const wordDeepQuery = `startapp=custom&word=${encodeURIComponent(word.hanzi)}&slug=${encodeURIComponent(word.slug)}`;
 
   const body = `
     <section class="page-head">
@@ -383,7 +532,7 @@ export function renderWordPage({ origin, word, related }) {
             <div class="word-hero-ru">${esc(word.ru)}</div>
             <div class="word-hero-actions">
               <button class="btn-audio btn-audio-lg" type="button" data-speak="${esc(word.hanzi)}">▶ Произнести (zh-CN)</button>
-              <a class="btn btn-primary" href="/go/web?from=word-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Учить в Лаоше</a>
+              <a class="btn btn-primary" href="/go/web?${wordDeepQuery}&from=word-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Учить ${esc(word.hanzi)} в Лаоше</a>
               <a class="btn btn-outline" href="/tools/worksheets/?words=${encodeURIComponent(word.hanzi)}">Пропись PDF</a>
             </div>
           </div>
@@ -440,12 +589,12 @@ export function renderWordPage({ origin, word, related }) {
 
         <aside class="word-sidebar">
           <div class="sidebar-card">
-            <h3>Закрепить это слово</h3>
+            <h3>Закрепить ${esc(word.hanzi)}</h3>
             <p class="muted">Добавьте ${esc(word.hanzi)} в ежедневное повторение в тренажёре Лаоши или распечатайте лист прописей.</p>
             <div class="stack-sm">
-              <a class="btn btn-primary" href="/go/web?from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в тренажёре</a>
-              <a class="btn btn-outline" href="/go/telegram?from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в Telegram</a>
-              <a class="btn btn-outline" href="/go/max?from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в MAX</a>
+              <a class="btn btn-primary" href="/go/web?${wordDeepQuery}&from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в тренажёре</a>
+              <a class="btn btn-outline" href="/go/telegram?startapp=custom&from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в Telegram</a>
+              <a class="btn btn-outline" href="/go/max?startapp=custom&from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в MAX</a>
             </div>
           </div>
 
@@ -486,55 +635,41 @@ export function renderHskPage({ origin, stats, hsk1Sample, hsk2Sample }) {
   const body = `
     <section class="page-head">
       <div class="container">
-        <div class="eyebrow">Экзамен HSK</div>
-        <h1>Уровни HSK 1 и HSK 2</h1>
-        <p class="page-lead">Опорные уровни для уверенного старта в китайском. Все слова в нашей базе проверены, озвучены и связаны с прописями.</p>
-        <div class="hero-cta-row">
-          <a class="btn btn-primary" href="/tools/level-test/">Пройти быстрый тест уровня</a>
-          <a class="btn btn-outline" href="/dictionary/">Открыть весь словарь</a>
+        <div class="eyebrow">Обучение и программа HSK 1–2</div>
+        <h1>38 уроков и база слов HSK 1–2</h1>
+        <p class="page-lead">HSK 1 и HSK 2 — это фундамент для повседневного общения, поездок и понимания простых диалогов. В приложении Лаоши программа разбита на 38 коротких шагов по 5–7 минут.</p>
+        <div class="hero-cta-row" style="margin-top:1rem;">
+          <a class="btn btn-primary" href="/go/web?startapp=quiz&level=hsk1&from=hsk-hero" target="_blank" rel="noopener">Начать обучение в Лаоше</a>
+          <a class="btn btn-outline" href="/tools/level-test/">Определить свой уровень</a>
         </div>
       </div>
     </section>
 
     <section class="section">
       <div class="container split-2">
-        <div class="hsk-level-card">
-          <div class="word-badges">
-            <span class="badge-hsk">HSK 1</span>
-            <span class="pill pill-green">${stats.hsk1} слов в базе</span>
-          </div>
-          <h2>Начальный уровень (A1)</h2>
-          <p class="muted">Базовые приветствия, числа, семья, еда, время и простые вопросы о себе. Хватает, чтобы поздороваться, представиться и сориентироваться в базовых ситуациях.</p>
-          <div class="mini-word-list">
-            ${hsk1Sample
-              .map(
-                (w) => `<a class="mini-word-chip" href="/dictionary/${encodeURIComponent(w.slug)}"><strong class="zh">${esc(w.hanzi)}</strong> ${esc(w.pinyin)} — ${esc(w.ru)}</a>`,
-              )
-              .join('')}
+        <div class="info-card">
+          <span class="badge-hsk">HSK 1 · ${stats.hsk1} слов</span>
+          <h2>Первые шаги с нуля</h2>
+          <p class="muted">Приветствия, числа, время, еда, семья, базовые глаголы и простые вопросы. Достаточно, чтобы представиться и сориентироваться в Китае.</p>
+          <div class="mini-words">
+            ${hsk1Sample.map((w) => `<a class="mini-word" href="/dictionary/${encodeURIComponent(w.slug)}"><span class="zh">${esc(w.hanzi)}</span><span>${esc(w.ru)}</span></a>`).join('')}
           </div>
           <div class="card-footer-actions">
-            <a class="btn btn-primary btn-sm" href="/dictionary/?hsk=1">Все ${stats.hsk1} слов HSK 1</a>
-            <a class="btn btn-outline btn-sm" href="/tools/worksheets/?preset=hsk1">Прописи HSK 1</a>
+            <a class="btn btn-primary btn-sm" href="/dictionary/?hsk=1">Все слова HSK 1</a>
+            <a class="btn btn-outline btn-sm" href="/decks/hsk1-starter/">Стартовый набор</a>
           </div>
         </div>
 
-        <div class="hsk-level-card">
-          <div class="word-badges">
-            <span class="badge-hsk">HSK 2</span>
-            <span class="pill pill-gold">${stats.hsk2} слов в базе</span>
-          </div>
-          <h2>Базовый разговорный (A2)</h2>
-          <p class="muted">Поездки, покупки, планы, работа, сравнения и живые связки речи. Позволяет спокойно объясняться в кафе, отеле и переписке.</p>
-          <div class="mini-word-list">
-            ${hsk2Sample
-              .map(
-                (w) => `<a class="mini-word-chip" href="/dictionary/${encodeURIComponent(w.slug)}"><strong class="zh">${esc(w.hanzi)}</strong> ${esc(w.pinyin)} — ${esc(w.ru)}</a>`,
-              )
-              .join('')}
+        <div class="info-card">
+          <span class="badge-hsk">HSK 2 · ${stats.hsk2} слов</span>
+          <h2>Уверенная повседневная речь</h2>
+          <p class="muted">Диалоги в магазине, транспорте, на работе и с друзьями. Связки «потому что / поэтому», планы, эмоции и описания.</p>
+          <div class="mini-words">
+            ${hsk2Sample.map((w) => `<a class="mini-word" href="/dictionary/${encodeURIComponent(w.slug)}"><span class="zh">${esc(w.hanzi)}</span><span>${esc(w.ru)}</span></a>`).join('')}
           </div>
           <div class="card-footer-actions">
-            <a class="btn btn-primary btn-sm" href="/dictionary/?hsk=2">Все ${stats.hsk2} слов HSK 2</a>
-            <a class="btn btn-outline btn-sm" href="/tools/worksheets/?preset=travel">Прописи для поездки</a>
+            <a class="btn btn-primary btn-sm" href="/dictionary/?hsk=2">Все слова HSK 2</a>
+            <a class="btn btn-outline btn-sm" href="/tools/worksheets/">Сделать прописи</a>
           </div>
         </div>
       </div>
@@ -542,8 +677,8 @@ export function renderHskPage({ origin, stats, hsk1Sample, hsk2Sample }) {
   `;
 
   return renderLayout({
-    title: 'HSK 1 и HSK 2 — списки слов и подготовка | Лаоша',
-    description: `Списки слов HSK 1 (${stats.hsk1} слов) и HSK 2 (${stats.hsk2} слов) с пиньинем, переводом, прописями и быстрым тестом уровня.`,
+    title: 'Обучение и программа HSK 1–2: 38 уроков и списки слов — Лаоша',
+    description: 'Структура обучения китайскому с нуля в Лаоше: 38 уроков, словари HSK 1 и HSK 2 с примерами и озвучкой.',
     activeNav: 'hsk',
     canonical: `${origin}/hsk/`,
     body,
@@ -556,23 +691,26 @@ export function renderDecksPage({ origin, decks }) {
       <div class="container">
         <div class="eyebrow">Тематические подборки</div>
         <h1>Готовые наборы слов</h1>
-        <p class="page-lead">Короткие подборки под конкретные ситуации: можно открыть любое слово, распечатать прописи или сразу перейти в тренажёр.</p>
+        <p class="page-lead">Короткие подборки под конкретные ситуации: у каждого набора есть своя страница со словами, озвучкой, прописями и быстрым запуском в тренажёре.</p>
       </div>
     </section>
 
     <section class="section">
       <div class="container stack-lg">
         ${decks
-          .map(
-            (deck) => `<article class="deck-card" id="${esc(deck.slug)}">
+          .map((deck) => {
+            const pack = deck.appPack || 'quiz';
+            const deepQ = `startapp=${encodeURIComponent(pack)}&deck=${encodeURIComponent(deck.slug)}`;
+            return `<article class="deck-card" id="${esc(deck.slug)}">
               <div class="deck-head">
                 <div>
                   <span class="pill pill-coral">${esc(deck.badge)}</span>
-                  <h2>${esc(deck.title)}</h2>
+                  <h2><a href="/decks/${encodeURIComponent(deck.slug)}/">${esc(deck.title)}</a></h2>
                   <p class="muted">${esc(deck.description)}</p>
                 </div>
                 <div class="deck-actions">
-                  <a class="btn btn-primary btn-sm" href="/go/web?from=deck-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Открыть в Лаоше</a>
+                  <a class="btn btn-primary btn-sm" href="/go/web?${deepQ}&from=deck-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Учить в Лаоше</a>
+                  <a class="btn btn-outline btn-sm" href="/decks/${encodeURIComponent(deck.slug)}/">Страница набора →</a>
                   <a class="btn btn-outline btn-sm" href="/tools/worksheets/?words=${encodeURIComponent(deck.words.map((w) => w.hanzi).join(' '))}">Прописи PDF</a>
                 </div>
               </div>
@@ -590,8 +728,8 @@ export function renderDecksPage({ origin, decks }) {
                   )
                   .join('')}
               </div>
-            </article>`,
-          )
+            </article>`;
+          })
           .join('')}
       </div>
     </section>
@@ -602,6 +740,82 @@ export function renderDecksPage({ origin, decks }) {
     description: 'Готовые наборы китайских слов для первой поездки в Китай, кафе, дорам и старта с нуля.',
     activeNav: 'decks',
     canonical: `${origin}/decks/`,
+    body,
+  });
+}
+
+export function renderDeckDetailPage({ origin, deck, otherDecks = [] }) {
+  const pack = deck.appPack || 'quiz';
+  const deepQ = `startapp=${encodeURIComponent(pack)}&deck=${encodeURIComponent(deck.slug)}`;
+  const allHanzi = deck.words.map((w) => w.hanzi).join(' ');
+
+  const body = `
+    <section class="page-head">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Хлебные крошки">
+          <a href="/">Лаоша</a> / <a href="/decks/">Наборы</a> / <span>${esc(deck.title)}</span>
+        </nav>
+        <div class="word-badges" style="margin-top:0.7rem;">
+          <span class="pill pill-coral">${esc(deck.badge)}</span>
+          <span class="pill pill-ink">${deck.words.length} слов</span>
+        </div>
+        <h1>${esc(deck.title)}</h1>
+        <p class="page-lead">${esc(deck.description)}</p>
+        <div class="hero-cta-row" style="margin-top:1rem;">
+          <a class="btn btn-primary" href="/go/web?${deepQ}&from=deck-page-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Учить набор в Лаоше</a>
+          <a class="btn btn-outline" href="/go/telegram?startapp=${encodeURIComponent(pack)}&from=deck-page-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Открыть в Telegram</a>
+          <a class="btn btn-outline" href="/go/max?startapp=${encodeURIComponent(pack)}&from=deck-page-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Открыть в MAX</a>
+          <a class="btn btn-outline" href="/tools/worksheets/?words=${encodeURIComponent(allHanzi)}">Прописи PDF</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="word-grid">
+          ${deck.words
+            .map(
+              (w) => `<div class="word-card word-card-rich">
+                <div class="word-card-top">
+                  <a class="word-hanzi zh" href="/dictionary/${encodeURIComponent(w.slug)}">${esc(w.hanzi)}</a>
+                  <button class="btn-audio btn-audio-sm" type="button" data-speak="${esc(w.hanzi)}" aria-label="Произнести ${esc(w.hanzi)}">▶</button>
+                </div>
+                <div class="word-pinyin">${esc(w.pinyin)}</div>
+                <div class="word-ru">${esc(w.ru)}</div>
+                <div class="word-card-foot">
+                  <span class="badge-hsk">HSK ${w.hsk}</span>
+                  <a class="tool-link" href="/dictionary/${encodeURIComponent(w.slug)}">Подробнее →</a>
+                </div>
+              </div>`,
+            )
+            .join('')}
+        </div>
+
+        ${otherDecks.length ? `
+        <div style="margin-top:2.5rem;">
+          <h2>Другие наборы</h2>
+          <div class="grid-3" style="margin-top:1rem;">
+            ${otherDecks
+              .map(
+                (o) => `<a class="deck-preview-card" href="/decks/${encodeURIComponent(o.slug)}/">
+                  <span class="pill pill-ink">${esc(o.badge)}</span>
+                  <h3>${esc(o.title)}</h3>
+                  <p class="muted">${esc(o.description)}</p>
+                </a>`,
+              )
+              .join('')}
+          </div>
+        </div>` : ''}
+      </div>
+    </section>
+  `;
+
+  return renderLayout({
+    title: `${deck.title} — набор китайских слов | Лаоша`,
+    description: `${deck.description} ${deck.words.length} слов с пиньинем, озвучкой и прописями PDF.`,
+    activeNav: 'decks',
+    canonical: `${origin}/decks/${encodeURIComponent(deck.slug)}/`,
+    jsonLd: deckJsonLd(origin, deck),
     body,
   });
 }
@@ -645,6 +859,14 @@ export function renderJournalIndex({ origin, articles }) {
 }
 
 export function renderArticlePage({ origin, article, otherArticles }) {
+  const pack = article.slug.includes('tone')
+    ? 'tones'
+    : article.slug.includes('hanzi') || article.slug.includes('worksheet')
+      ? 'hanzi'
+      : article.slug.includes('drama')
+        ? 'drama'
+        : 'quiz';
+
   const body = `
     <article class="section">
       <div class="container article-layout">
@@ -667,11 +889,11 @@ export function renderArticlePage({ origin, article, otherArticles }) {
         <aside class="word-sidebar">
           <div class="sidebar-card">
             <h3>Практика сразу после чтения</h3>
-            <p class="muted">Соберите прописи по новым словам или проверьте свой уровень за 2 минуты.</p>
+            <p class="muted">Закрепите тему из статьи в тренажёре Лаоши или распечатайте лист прописей.</p>
             <div class="stack-sm">
-              <a class="btn btn-primary" href="/tools/worksheets/">Генератор прописей PDF</a>
+              <a class="btn btn-primary" href="/go/web?startapp=${encodeURIComponent(pack)}&article=${encodeURIComponent(article.slug)}&from=article-${encodeURIComponent(article.slug)}" target="_blank" rel="noopener">Повторить в тренажёре</a>
+              <a class="btn btn-outline" href="/tools/worksheets/">Генератор прописей PDF</a>
               <a class="btn btn-outline" href="/tools/level-test/">Пройти тест уровня</a>
-              <a class="btn btn-outline" href="/go/web?from=article-${encodeURIComponent(article.slug)}" target="_blank" rel="noopener">Открыть тренажёр</a>
             </div>
           </div>
 

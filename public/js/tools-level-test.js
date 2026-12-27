@@ -79,7 +79,7 @@
       '<h2 style="margin:0.2rem 0 0.5rem;">' + level + ' — ' + score + ' из ' + QUESTIONS.length + '</h2>' +
       '<p class="muted">' + advice + '</p>' +
       '<div class="tool-actions" style="margin-top:1.2rem;">' +
-      '<a class="btn btn-primary" href="/go/web?from=level-test" target="_blank" rel="noopener">Продолжить в тренажёре Лаоша</a>' +
+      '<a class="btn btn-primary" href="/go/web?startapp=quiz&level=' + encodeURIComponent(score >= 7 ? 'hsk2' : score >= 4 ? 'hsk1' : 'starter') + '&score=' + score + '&from=level-test" target="_blank" rel="noopener">Продолжить в тренажёре Лаоша</a>' +
       '<button type="button" class="btn btn-outline" id="lt-copy">Скопировать результат</button>' +
       '<button type="button" class="btn btn-outline" id="lt-restart">Пройти ещё раз</button>' +
       '</div>';

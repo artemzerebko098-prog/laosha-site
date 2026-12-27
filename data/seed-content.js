@@ -1,7 +1,7 @@
 export const DEFAULT_SETTINGS = {
   hero_title: 'Китайский без зубрежки и перегруза',
   hero_subtitle: 'Публичный словарь HSK 1–2, генератор прописей PDF, конвертер пиньиня и быстрый тест уровня — всё работает прямо в браузере, а слова в один клик уходят в тренажёр Лаоши.',
-  app_web_url: 'https://laosha-artemzerebko098.msk1.amvera.dev/',
+  app_web_url: 'https://laosha-artemzerebko098.msk1.amvera.tech/',
   app_tg_url: 'https://t.me/Laosha_cn_bot/app',
   app_max_url: 'https://max.ru/id280123631588_bot?startapp',
   tg_channel_url: 'https://t.me/laosha_cn',
@@ -19,6 +19,7 @@ export const DEFAULT_DAILY_HANZI = {
 export const PUBLIC_DECKS = [
   {
     slug: 'first-trip-china',
+    appPack: 'tones',
     title: 'Первая поездка в Китай',
     badge: 'Путешествие',
     description: 'Слова, которые реально выручают на кассе, в метро, отеле и когда нужно спросить дорогу.',
@@ -26,6 +27,7 @@ export const PUBLIC_DECKS = [
   },
   {
     slug: 'cdrama-phrases',
+    appPack: 'drama',
     title: 'Живые фразы из дорам',
     badge: 'Дорамы',
     description: 'Эмоции, обращения и разговорные связки, которые звучат в каждой второй серии китайских сериалов.',
@@ -33,6 +35,7 @@ export const PUBLIC_DECKS = [
   },
   {
     slug: 'chinese-cafe',
+    appPack: 'restaurant',
     title: 'В китайском кафе и ресторане',
     badge: 'Еда и напитки',
     description: 'Как заказать чай, лапшу или рис, попросить счёт и не запутаться в базовом меню.',
@@ -40,6 +43,7 @@ export const PUBLIC_DECKS = [
   },
   {
     slug: 'hsk1-starter',
+    appPack: 'quiz',
     title: 'База HSK 1 для старта с нуля',
     badge: 'HSK 1',
     description: 'Первые 12 опорных слов, из которых уже можно собирать простые фразы о себе и задавать вопросы.',

@@ -2,6 +2,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pinyin as pinyinPro } from 'pinyin-pro';
+import QRCode from 'qrcode';
 import {
   createDb,
   getAdminDashboard,
@@ -26,14 +28,17 @@ import {
 import {
   clearSessionCookie,
   createSessionCookie,
+  getAdminUsername,
   isAdminConfigured,
   isAuthenticatedRequest,
-  setAdminPassword,
-  verifyAdminPassword,
+  setAdminCredentials,
+  updateAdminCredentials,
+  verifyAdminCredentials,
 } from './auth.js';
 import { getOrigin, renderLlmsTxt, renderRobotsTxt, renderSitemapXml } from './seo.js';
 import {
   renderArticlePage,
+  renderDeckDetailPage,
   renderDecksPage,
   renderDictionaryIndex,
   renderHomePage,
@@ -51,11 +56,12 @@ import {
 import { renderAdminLogin, renderAdminPanel, renderAdminSetup } from './views/admin.js';
 import { PUBLIC_DECKS } from '../data/seed-content.js';
 import { MASCOTS } from './mascots.js';
-import { toneOfSyllable } from '../shared/pinyin.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
 const DEFAULT_DB_PATH = process.env.DB_PATH || path.resolve(__dirname, '../data/laosha-site.db');
+
+const POPULAR_SLUGS = ['nihao', 'cha', 'xiexie', 'xihuan', 'haochi', 'pengyou', 'kafei', 'duibuqi', 'mifan', 'jichang'];
 
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -113,25 +119,84 @@ async function readFormBody(req, maxBytes = 1024 * 256) {
   });
 }
 
-function segmentChineseText(db, text) {
+function buildDeepLinkUrl(channel, baseUrl, searchParams) {
+  const safeStartApp = String(searchParams.get('startapp') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+
+  if (channel === 'telegram') {
+    const clean = String(baseUrl || 'https://t.me/Laosha_cn_bot/app');
+    if (!safeStartApp) return clean;
+    const u = new URL(clean);
+    u.searchParams.set('startapp', safeStartApp);
+    return u.toString();
+  }
+
+  if (channel === 'max') {
+    const clean = String(baseUrl || 'https://max.ru/id280123631588_bot?startapp');
+    if (!safeStartApp) return clean;
+    const u = new URL(clean);
+    u.searchParams.set('startapp', safeStartApp);
+    return u.toString();
+  }
+
+  // Web app URL: forward startapp + rich context params
+  const u = new URL(String(baseUrl || 'https://laosha-artemzerebko098.msk1.amvera.tech/'));
+  if (safeStartApp) u.searchParams.set('startapp', safeStartApp);
+  for (const key of ['word', 'slug', 'deck', 'lesson', 'level', 'mode', 'article', 'score']) {
+    const val = searchParams.get(key);
+    if (val) u.searchParams.set(key, String(val).slice(0, 100));
+  }
+  u.searchParams.set('src', 'site');
+  return u.toString();
+}
+
+export function segmentChineseText(db, text) {
+  const cleanText = String(text || '').slice(0, 600);
+  if (!cleanText.trim()) return { tokens: [], plain: '' };
+
   const words = db.prepare('SELECT hanzi, pinyin, ru, slug, hsk FROM words WHERE published = 1').all();
   const byHanzi = new Map();
   let maxLen = 1;
   for (const w of words) {
     if (!byHanzi.has(w.hanzi)) byHanzi.set(w.hanzi, w);
-    if (w.hanzi.length > maxLen) maxLen = w.hanzi.length;
+    const len = [...w.hanzi].length;
+    if (len > maxLen) maxLen = len;
   }
 
-  const chars = [...String(text || '').slice(0, 600)];
+  // Full context-aware pinyin-pro analysis across the entire string (resolves polyphones like 银行, 重庆, 音乐, 睡觉)
+  const pyAll = pinyinPro(cleanText, { type: 'all', nonZh: 'spaced' });
+  const chars = [...cleanText];
+
+  // Build aligned per-char pinyin info from pinyinPro
+  const charMeta = [];
+  let cursor = 0;
+  for (const item of pyAll) {
+    const origChars = [...String(item.origin || '')];
+    for (const oc of origChars) {
+      charMeta.push({
+        ch: oc,
+        isZh: Boolean(item.isZh),
+        py: item.pinyin || '',
+        tone: Number(item.num) || 0,
+      });
+      cursor += 1;
+    }
+  }
+  // Fallback safety if lengths ever differ
+  const useMeta = charMeta.length === chars.length;
+
   const tokens = [];
+  const plainParts = [];
   let i = 0;
   while (i < chars.length) {
     const ch = chars[i];
     if (!/\p{Script=Han}/u.test(ch)) {
       tokens.push({ type: 'punct', text: ch });
+      plainParts.push(ch);
       i += 1;
       continue;
     }
+
+    // Try dictionary match for Russian translation & link, while keeping pinyin-pro's context-aware tones!
     let matched = null;
     const limit = Math.min(maxLen, chars.length - i);
     for (let len = limit; len >= 1; len -= 1) {
@@ -141,29 +206,85 @@ function segmentChineseText(db, text) {
         break;
       }
     }
-    if (matched) {
-      const syls = matched.pinyin.split(/\s+/).filter(Boolean);
-      const tones = syls.map((s) => toneOfSyllable(s));
+
+    const spanLen = matched ? [...matched.hanzi].length : 1;
+    const hanziSlice = chars.slice(i, i + spanLen).join('');
+    const syls = [];
+    let hasUnknown = false;
+
+    for (let k = 0; k < spanLen; k += 1) {
+      const m = useMeta ? charMeta[i + k] : null;
+      if (m && m.py) {
+        syls.push({ py: m.py, tone: m.tone });
+      } else {
+        const single = pinyinPro(chars[i + k], { type: 'all' })[0];
+        if (single && single.pinyin) {
+          syls.push({ py: single.pinyin, tone: Number(single.num) || 0 });
+        } else {
+          hasUnknown = true;
+          syls.push({ py: '—', tone: 0 });
+        }
+      }
+    }
+
+    const pyJoined = syls.map((s) => s.py).join(' ');
+    const tones = syls.map((s) => s.tone);
+
+    if (hasUnknown && !matched) {
+      tokens.push({
+        type: 'unknown',
+        hanzi: hanziSlice,
+        pinyin: '—',
+        syllables: syls,
+        tones: [0],
+        ru: '',
+      });
+      plainParts.push(hanziSlice);
+    } else {
       tokens.push({
         type: 'word',
-        hanzi: matched.hanzi,
-        pinyin: matched.pinyin,
+        hanzi: hanziSlice,
+        pinyin: pyJoined,
+        syllables: syls,
         tones,
-        ru: matched.ru,
-        slug: matched.slug,
-        hsk: matched.hsk,
+        ru: matched ? matched.ru : '',
+        slug: matched ? matched.slug : '',
+        hsk: matched ? matched.hsk : null,
       });
-      i += [...matched.hanzi].length;
-    } else {
-      tokens.push({ type: 'unknown', hanzi: ch, pinyin: '—', tones: [0], ru: '' });
-      i += 1;
+      plainParts.push(pyJoined);
     }
+
+    i += spanLen;
   }
-  return tokens;
+
+  const plain = plainParts
+    .join(' ')
+    .replace(/\s+([，。！？,.!?；;：:、])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return { tokens, plain };
 }
 
 export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
   const db = createDb(dbPath);
+  const qrCache = new Map();
+
+  async function getQrSvg(urlStr) {
+    if (qrCache.has(urlStr)) return qrCache.get(urlStr);
+    try {
+      const svg = await QRCode.toString(urlStr, {
+        type: 'svg',
+        margin: 1,
+        width: 76,
+        color: { dark: '#111318', light: '#FFFFFF' },
+      });
+      qrCache.set(urlStr, svg);
+      return svg;
+    } catch {
+      return '';
+    }
+  }
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -202,12 +323,12 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       if (req.method === 'GET' && pathname === '/sitemap.xml') {
         const { words } = getPublishedWords(db, { limit: 10000 });
         const articles = getArticles(db, { onlyPublished: true });
-        sendText(res, 200, renderSitemapXml(origin, words, articles), 'application/xml; charset=utf-8');
+        sendText(res, 200, renderSitemapXml(origin, words, articles, PUBLIC_DECKS), 'application/xml; charset=utf-8');
         return;
       }
       if (req.method === 'GET' && pathname === '/llms.txt') {
         const stats = getPublicStats(db);
-        sendText(res, 200, renderLlmsTxt(origin, stats), 'text/markdown; charset=utf-8');
+        sendText(res, 200, renderLlmsTxt(origin, stats, PUBLIC_DECKS), 'text/markdown; charset=utf-8');
         return;
       }
 
@@ -248,12 +369,12 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       }
       if (req.method === 'GET' && pathname === '/api/public/pinyin') {
         const text = url.searchParams.get('text') || '';
-        const tokens = segmentChineseText(db, text);
-        sendJson(res, 200, { text, tokens });
+        const { tokens, plain } = segmentChineseText(db, text);
+        sendJson(res, 200, { text, tokens, plain });
         return;
       }
 
-      // App click tracking redirects
+      // App click tracking redirects with deep-link forwarding
       if (req.method === 'GET' && pathname.startsWith('/go/')) {
         const channel = pathname.slice(4).toLowerCase();
         const settings = getSettings(db);
@@ -265,7 +386,8 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         };
         if (targets[channel]) {
           recordAppClick(db, channel, from);
-          redirect(res, targets[channel]);
+          const finalUrl = buildDeepLinkUrl(channel, targets[channel], url.searchParams);
+          redirect(res, finalUrl);
           return;
         }
       }
@@ -278,15 +400,21 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
             return;
           }
           const form = await readFormBody(req);
+          const username = form.username || 'admin';
           if (!form.password || form.password.length < 8) {
-            sendHtml(res, 400, renderAdminSetup({ error: 'Пароль должен быть не короче 8 символов.' }));
+            sendHtml(res, 400, renderAdminSetup({ error: 'Пароль должен быть не короче 8 символов.', username }));
             return;
           }
           if (form.password !== form.password_confirm) {
-            sendHtml(res, 400, renderAdminSetup({ error: 'Пароли не совпадают.' }));
+            sendHtml(res, 400, renderAdminSetup({ error: 'Пароли не совпадают.', username }));
             return;
           }
-          setAdminPassword(db, form.password);
+          try {
+            setAdminCredentials(db, username, form.password);
+          } catch (err) {
+            sendHtml(res, 400, renderAdminSetup({ error: err.message, username }));
+            return;
+          }
           redirect(res, '/admin?tab=dashboard&flash=ok', {
             'Set-Cookie': createSessionCookie(db, isSecure),
           });
@@ -299,8 +427,9 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
             return;
           }
           const form = await readFormBody(req);
-          if (!verifyAdminPassword(db, form.password)) {
-            sendHtml(res, 401, renderAdminLogin({ error: 'Неверный пароль.' }));
+          const username = form.username || '';
+          if (!verifyAdminCredentials(db, username, form.password)) {
+            sendHtml(res, 401, renderAdminLogin({ error: 'Неверный логин или пароль.', username }));
             return;
           }
           redirect(res, '/admin?tab=dashboard', {
@@ -314,24 +443,24 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
           return;
         }
 
-        // Gate everything else under /admin
         if (!isAdminConfigured(db)) {
-          sendHtml(res, 200, renderAdminSetup({}));
+          sendHtml(res, 200, renderAdminSetup());
           return;
         }
+
         if (!isAuthenticatedRequest(db, req)) {
-          if (req.method === 'POST') {
+          if (req.method !== 'GET') {
             sendText(res, 401, 'Unauthorized');
             return;
           }
-          sendHtml(res, 200, renderAdminLogin({}));
+          sendHtml(res, 200, renderAdminLogin());
           return;
         }
 
         if (req.method === 'POST' && pathname === '/admin/empty/hide') {
           const form = await readFormBody(req);
           hideEmptySearch(db, form.id);
-          redirect(res, '/admin?tab=empty&flash=' + encodeURIComponent('Запрос скрыт'));
+          redirect(res, '/admin?tab=empty&flash=hidden');
           return;
         }
 
@@ -342,28 +471,24 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
             .map((line) => line.trim())
             .filter(Boolean)
             .map((line) => {
-              const [zh = '', py = '', ru = ''] = line.split('|').map((s) => s.trim());
-              return { zh, py, ru };
+              const parts = line.split('|').map((p) => p.trim());
+              return { zh: parts[0] || '', py: parts[1] || '', ru: parts[2] || '' };
             })
             .filter((e) => e.zh);
-          try {
-            const saved = upsertWord(db, {
-              id: form.id ? Number(form.id) : null,
-              slug: form.slug || '',
-              hanzi: form.hanzi,
-              pinyin: form.pinyin,
-              ru: form.ru,
-              hsk: Number(form.hsk) || 1,
-              pos: form.pos || 'слово',
-              notes: form.notes || '',
-              examples,
-              verified: form.verified === '1',
-              published: form.published === '1',
-            });
-            redirect(res, '/admin?tab=words&flash=' + encodeURIComponent(`Сохранено слово ${saved.hanzi} (/dictionary/${saved.slug})`));
-          } catch (err) {
-            redirect(res, '/admin?tab=words&error=' + encodeURIComponent(err.message));
-          }
+          upsertWord(db, {
+            id: form.id ? Number(form.id) : null,
+            slug: form.slug || '',
+            hanzi: form.hanzi,
+            pinyin: form.pinyin,
+            ru: form.ru,
+            hsk: Number(form.hsk) || 1,
+            pos: form.pos || 'слово',
+            examples,
+            notes: form.notes || '',
+            verified: form.verified === '1' ? 1 : 0,
+            published: form.published === '1' ? 1 : 0,
+          });
+          redirect(res, '/admin?tab=words&flash=word_saved');
           return;
         }
 
@@ -373,32 +498,28 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
             hanzi: form.hanzi,
             pinyin: form.pinyin,
             question: form.question,
-            options: [form.opt0, form.opt1, form.opt2],
+            options: [form.opt0, form.opt1, form.opt2].filter(Boolean),
             correct_index: Number(form.correct_index) || 0,
             explanation: form.explanation,
           });
-          redirect(res, '/admin?tab=content&flash=' + encodeURIComponent('Иероглиф дня обновлён'));
+          redirect(res, '/admin?tab=content&flash=daily_saved');
           return;
         }
 
         if (req.method === 'POST' && pathname === '/admin/articles/save') {
           const form = await readFormBody(req);
-          try {
-            const art = upsertArticle(db, {
-              id: form.id ? Number(form.id) : null,
-              slug: form.slug,
-              title: form.title,
-              excerpt: form.excerpt,
-              body: form.body,
-              tag: form.tag,
-              read_minutes: Number(form.read_minutes) || 3,
-              verified: form.verified === '1',
-              published: form.published === '1',
-            });
-            redirect(res, '/admin?tab=content&flash=' + encodeURIComponent(`Статья «${art.title}» сохранена`));
-          } catch (err) {
-            redirect(res, '/admin?tab=content&error=' + encodeURIComponent(err.message));
-          }
+          upsertArticle(db, {
+            id: form.id ? Number(form.id) : null,
+            slug: form.slug || '',
+            title: form.title,
+            excerpt: form.excerpt || '',
+            body: form.body,
+            tag: form.tag || 'Журнал',
+            read_minutes: Number(form.read_minutes) || 4,
+            verified: form.verified === '1' ? 1 : 0,
+            published: form.published === '1' ? 1 : 0,
+          });
+          redirect(res, '/admin?tab=content&flash=article_saved');
           return;
         }
 
@@ -412,71 +533,122 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
             app_max_url: form.app_max_url,
             tg_channel_url: form.tg_channel_url,
           });
-          redirect(res, '/admin?tab=settings&flash=' + encodeURIComponent('Настройки сохранены'));
+          redirect(res, '/admin?tab=settings&flash=settings_saved');
           return;
         }
 
-        // Render /admin panel
+        if (req.method === 'POST' && pathname === '/admin/credentials') {
+          const form = await readFormBody(req);
+          if (form.new_password && form.new_password !== form.new_password_confirm) {
+            redirect(res, '/admin?tab=settings&err=' + encodeURIComponent('Новые пароли не совпадают.'));
+            return;
+          }
+          try {
+            updateAdminCredentials(db, {
+              currentPassword: form.current_password,
+              newUsername: form.new_username,
+              newPassword: form.new_password || '',
+            });
+            redirect(res, '/admin?tab=settings&flash=cred_saved');
+          } catch (err) {
+            redirect(res, '/admin?tab=settings&err=' + encodeURIComponent(err.message));
+          }
+          return;
+        }
+
+        // GET /admin
         const tab = url.searchParams.get('tab') || 'dashboard';
-        const flash = url.searchParams.get('flash') === 'ok' ? 'Пароль установлен. Добро пожаловать!' : (url.searchParams.get('flash') || '');
-        const error = url.searchParams.get('error') || '';
+        const flashMap = {
+          ok: 'Доступ администратора создан. Добро пожаловать!',
+          hidden: 'Запрос скрыт из очереди.',
+          word_saved: 'Слово сохранено и обновлено на сайте.',
+          daily_saved: '«Иероглиф дня» обновлён на главной.',
+          article_saved: 'Статья сохранена.',
+          settings_saved: 'Настройки сайта сохранены.',
+          cred_saved: 'Логин и пароль успешно обновлены.',
+        };
+        const flash = flashMap[url.searchParams.get('flash')] || '';
+        const error = url.searchParams.get('err') || '';
+
+        const dashboard = getAdminDashboard(db);
+        const emptySearches = getEmptySearches(db);
         const wordSearch = url.searchParams.get('q') || '';
+        let words = [];
+        if (tab === 'words') {
+          words = wordSearch
+            ? searchPublicWords(db, wordSearch, { limit: 40 })
+            : db.prepare('SELECT * FROM words ORDER BY updated_at DESC, id DESC LIMIT 40').all().map(hydrateWord);
+        }
+        let editWord = null;
         const editId = url.searchParams.get('edit');
-        const editArticleId = url.searchParams.get('editArticle');
-        const prefillQuery = url.searchParams.get('prefill') || '';
+        const prefill = url.searchParams.get('prefill');
+        if (editId) {
+          const row = db.prepare('SELECT * FROM words WHERE id = ?').get(Number(editId));
+          if (row) editWord = hydrateWord(row);
+        } else if (prefill) {
+          const isHan = /\p{Script=Han}/u.test(prefill);
+          editWord = {
+            id: '',
+            slug: '',
+            hanzi: isHan ? prefill : '',
+            pinyin: '',
+            ru: isHan ? '' : prefill,
+            hsk: 1,
+            pos: 'слово',
+            examples: [],
+            notes: '',
+            verified: 1,
+            published: 1,
+          };
+        }
 
-        const allAdminWords = db.prepare('SELECT * FROM words ORDER BY id DESC').all().map(hydrateWord);
-        const filteredWords = wordSearch
-          ? allAdminWords.filter((w) =>
-              w.hanzi.includes(wordSearch) ||
-              w.plain.includes(wordSearch.toLowerCase()) ||
-              w.ru.toLowerCase().includes(wordSearch.toLowerCase()),
-            ).slice(0, 60)
-          : allAdminWords.slice(0, 40);
-
-        const editWord = editId ? hydrateWord(db.prepare('SELECT * FROM words WHERE id = ?').get(Number(editId))) : null;
-        const editArticle = editArticleId ? db.prepare('SELECT * FROM articles WHERE id = ?').get(Number(editArticleId)) : null;
+        const articles = getArticles(db, { onlyPublished: false });
+        let editArticle = null;
+        const editArtId = url.searchParams.get('editArticle');
+        if (editArtId) {
+          editArticle = articles.find((a) => a.id === Number(editArtId)) || null;
+        }
 
         sendHtml(
           res,
           200,
           renderAdminPanel({
             tab,
-            flash,
-            error,
-            dashboard: getAdminDashboard(db),
-            emptySearches: getEmptySearches(db),
-            words: filteredWords,
+            username: getAdminUsername(db),
+            dashboard,
+            emptySearches,
+            words,
             wordSearch,
             editWord,
-            prefillQuery,
-            articles: getArticles(db, { onlyPublished: false }),
+            articles,
             editArticle,
             daily: getDailyHanzi(db),
             settings: getSettings(db),
+            flash,
+            error,
           }),
         );
         return;
       }
 
-      // Public SSR Routes
+      // Public SSR pages
       if (req.method === 'GET' && pathname === '/') {
         recordPageview(db, '/');
         const settings = getSettings(db);
         const stats = getPublicStats(db);
         const daily = getDailyHanzi(db);
-        const articles = getArticles(db, { onlyPublished: true });
-        const featuredSlugs = ['nihao', 'xiexie', 'laoshi', 'cha', 'xihuan', 'pengyou', 'zhongguo', 'xuexi'];
-        const featuredWords = featuredSlugs.map((s) => getWordBySlug(db, s)).filter(Boolean);
-        sendHtml(res, 200, renderHomePage({ origin, settings, stats, daily, articles, featuredWords }));
+        const articles = getArticles(db, { onlyPublished: true }).slice(0, 3);
+        const { words: featuredWords } = getPublishedWords(db, { hsk: 1, limit: 12 });
+        const popularWords = POPULAR_SLUGS.map((s) => getWordBySlug(db, s)).filter(Boolean);
+        sendHtml(res, 200, renderHomePage({ origin, settings, stats, daily, articles, featuredWords, popularWords, decks: PUBLIC_DECKS }));
         return;
       }
 
       if (req.method === 'GET' && pathname === '/search') {
+        const q = (url.searchParams.get('q') || '').trim();
         recordPageview(db, '/search');
-        const query = (url.searchParams.get('q') || '').trim();
-        const results = query ? searchPublicWords(db, query, { limit: 36, logEmpty: true }) : [];
-        sendHtml(res, 200, renderSearchPage({ origin, query, results }));
+        const results = q ? searchPublicWords(db, q, { limit: 36, logEmpty: true }) : [];
+        sendHtml(res, 200, renderSearchPage({ origin, query: q, results }));
         return;
       }
 
@@ -485,9 +657,16 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         const hskParam = Number(url.searchParams.get('hsk')) || null;
         const q = (url.searchParams.get('q') || '').trim();
         const stats = getPublicStats(db);
-        const { words, total } = getPublishedWords(db, { hsk: hskParam, q, limit: 500 });
-        if (q && words.length === 0) {
-          searchPublicWords(db, q, { limit: 1, logEmpty: true });
+        let words;
+        let total;
+        if (q) {
+          words = searchPublicWords(db, q, { limit: 80, logEmpty: true });
+          if (hskParam) words = words.filter((w) => w.hsk === hskParam);
+          total = words.length;
+        } else {
+          const data = getPublishedWords(db, { hsk: hskParam, limit: 500 });
+          words = data.words;
+          total = data.total;
         }
         sendHtml(res, 200, renderDictionaryIndex({ origin, words, total, hsk: hskParam, q, stats }));
         return;
@@ -496,16 +675,16 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       if (req.method === 'GET' && pathname.startsWith('/dictionary/')) {
         const slug = decodeURIComponent(pathname.slice('/dictionary/'.length)).replace(/\/$/, '');
         const word = getWordBySlug(db, slug);
-        if (!word) {
-          sendHtml(res, 404, renderSearchPage({ origin, query: slug, results: [] }));
+        if (!word || !word.published) {
+          sendText(res, 404, 'Слово не найдено');
           return;
         }
         recordPageview(db, `/dictionary/${word.slug}`);
-        const relatedRows = db
-          .prepare('SELECT * FROM words WHERE published = 1 AND hsk = ? AND id != ? ORDER BY ABS(id - ?) ASC LIMIT 6')
-          .all(word.hsk, word.id, word.id)
+        const related = db
+          .prepare('SELECT * FROM words WHERE published = 1 AND hsk = ? AND id != ? ORDER BY RANDOM() LIMIT 6')
+          .all(word.hsk, word.id)
           .map(hydrateWord);
-        sendHtml(res, 200, renderWordPage({ origin, word, related: relatedRows }));
+        sendHtml(res, 200, renderWordPage({ origin, word, related }));
         return;
       }
 
@@ -517,9 +696,10 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
 
       if (req.method === 'GET' && (pathname === '/tools/worksheets' || pathname === '/tools/worksheets/')) {
         recordPageview(db, '/tools/worksheets/');
-        const initialWords = url.searchParams.get('words') || '';
-        const initialPreset = url.searchParams.get('preset') || '';
-        sendHtml(res, 200, renderWorksheetsTool({ origin, initialWords, initialPreset }));
+        const initialWords = url.searchParams.get('words') || '你好 谢谢 茶';
+        const settings = getSettings(db);
+        const qrSvg = await getQrSvg(settings.app_tg_url || 'https://t.me/Laosha_cn_bot/app');
+        sendHtml(res, 200, renderWorksheetsTool({ origin, initialWords, qrSvg }));
         return;
       }
 
@@ -538,8 +718,8 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       if (req.method === 'GET' && (pathname === '/hsk' || pathname === '/hsk/')) {
         recordPageview(db, '/hsk/');
         const stats = getPublicStats(db);
-        const hsk1Sample = getPublishedWords(db, { hsk: 1, limit: 12 }).words;
-        const hsk2Sample = getPublishedWords(db, { hsk: 2, limit: 12 }).words;
+        const hsk1Sample = getPublishedWords(db, { hsk: 1, limit: 8 }).words;
+        const hsk2Sample = getPublishedWords(db, { hsk: 2, limit: 8 }).words;
         sendHtml(res, 200, renderHskPage({ origin, stats, hsk1Sample, hsk2Sample }));
         return;
       }
@@ -551,6 +731,23 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
           words: d.wordSlugs.map((s) => getWordBySlug(db, s)).filter(Boolean),
         }));
         sendHtml(res, 200, renderDecksPage({ origin, decks }));
+        return;
+      }
+
+      if (req.method === 'GET' && pathname.startsWith('/decks/')) {
+        const slug = decodeURIComponent(pathname.slice('/decks/'.length)).replace(/\/$/, '');
+        const found = PUBLIC_DECKS.find((d) => d.slug === slug);
+        if (!found) {
+          sendText(res, 404, 'Набор не найден');
+          return;
+        }
+        recordPageview(db, `/decks/${found.slug}/`);
+        const deck = {
+          ...found,
+          words: found.wordSlugs.map((s) => getWordBySlug(db, s)).filter(Boolean),
+        };
+        const otherDecks = PUBLIC_DECKS.filter((d) => d.slug !== found.slug);
+        sendHtml(res, 200, renderDeckDetailPage({ origin, deck, otherDecks }));
         return;
       }
 

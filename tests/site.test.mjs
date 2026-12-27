@@ -31,8 +31,8 @@ test('SSR public routes return HTTP 200 with full semantic HTML', async () => {
     ['/tools/', 'Онлайн-инструменты'],
     ['/tools/worksheets/', 'Генератор китайских прописей'],
     ['/tools/pinyin/', 'Конвертер иероглифов в пиньинь'],
-    ['/tools/level-test/', 'Быстрый тест уровня китайского'],
-    ['/hsk/', 'Уровни HSK 1 и HSK 2'],
+    ['/tools/level-test/', 'Экспресс-тест уровня китайского'],
+    ['/hsk/', '38 уроков и база слов HSK 1–2'],
     ['/decks/', 'Готовые наборы слов'],
     ['/journal/', 'Журнал Лаоши'],
     ['/journal/chinese-tones-5-traps', 'Почему китайские тоны ломают смысл'],
@@ -98,7 +98,7 @@ test('Empty search is automatically logged to SQLite', async () => {
   const res = await fetch(baseUrl + '/search?q=' + encodeURIComponent('как сказать космодром'));
   assert.equal(res.status, 200);
   const html = await res.text();
-  assert.ok(html.includes('пока ничего нет'));
+  assert.ok(html.includes('Пока нет такого слова'));
 });
 
 test('App click redirect tracks channel and redirects 302', async () => {
@@ -112,14 +112,14 @@ test('Admin first-run setup, auth gate, empty searches, word CRUD + sitemap upda
   const firstRes = await fetch(baseUrl + '/admin');
   assert.equal(firstRes.status, 200);
   const firstHtml = await firstRes.text();
-  assert.ok(firstHtml.includes('Задайте пароль администратора'));
+  assert.ok(firstHtml.includes('Создайте доступ в админку'));
 
   // 2. Complete first-run setup
   const testPwd = 'TestLaoshaPass2026!';
   const setupRes = await fetch(baseUrl + '/admin/setup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ password: testPwd, password_confirm: testPwd }),
+    body: new URLSearchParams({ username: 'artem', password: testPwd, password_confirm: testPwd }),
     redirect: 'manual',
   });
   assert.equal(setupRes.status, 302);
@@ -130,7 +130,7 @@ test('Admin first-run setup, auth gate, empty searches, word CRUD + sitemap upda
   // 3. Unauthenticated request now shows Login (not Setup) and blocks POST
   const anonRes = await fetch(baseUrl + '/admin');
   const anonHtml = await anonRes.text();
-  assert.ok(anonHtml.includes('Вход для редакции Лаоши'));
+  assert.ok(anonHtml.includes('Вход в админку Лаоши'));
   const blockedPost = await fetch(baseUrl + '/admin/words/save', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -197,4 +197,110 @@ test('Admin first-run setup, auth gate, empty searches, word CRUD + sitemap upda
   });
   assert.equal(logoutRes.status, 302);
   assert.ok(logoutRes.headers.get('set-cookie').includes('Max-Age=0'));
+});
+
+
+test('Search ranking for "чай" returns 茶 and tea words, not unrelated examples', async () => {
+  const res = await fetch(`${baseUrl}/api/public/search?q=${encodeURIComponent('чай')}`);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.ok(data.results.length >= 1, 'should find at least 茶');
+  assert.equal(data.results[0].hanzi, '茶');
+  const hanzis = data.results.map((w) => w.hanzi);
+  for (const bad of ['非常', '我', '很', '她', '爱']) {
+    assert.ok(!hanzis.includes(bad), `should not return unrelated word ${bad}`);
+  }
+});
+
+test('Context-aware pinyin converter handles polyphones (银行, 重庆, 音乐, 睡觉)', async () => {
+  const cases = [
+    ['你好', 'nǐ hǎo'],
+    ['我想去', 'wǒ xiǎng qù'],
+    ['睡觉', 'shuì jiào'],
+    ['银行', 'yín háng'],
+    ['重庆', 'chóng qìng'],
+    ['音乐', 'yīn yuè'],
+  ];
+  for (const [text, expected] of cases) {
+    const res = await fetch(`${baseUrl}/api/public/pinyin?text=${encodeURIComponent(text)}`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.plain, expected, `pinyin mismatch for ${text}: got ${data.plain}`);
+  }
+});
+
+test('Dedicated /decks/<slug>/ pages work and appear in sitemap.xml and llms.txt', async () => {
+  for (const slug of ['first-trip-china', 'cdrama-phrases', 'chinese-cafe', 'hsk1-starter']) {
+    const res = await fetch(`${baseUrl}/decks/${slug}/`);
+    assert.equal(res.status, 200, `/decks/${slug}/ should return 200`);
+    const html = await res.text();
+    assert.ok(html.includes('DefinedTermSet'), 'deck page should have DefinedTermSet JSON-LD');
+    assert.ok(html.includes(`deck=${slug}`), 'deck page should pass deck deep link');
+  }
+  const sm = await (await fetch(`${baseUrl}/sitemap.xml`)).text();
+  assert.ok(sm.includes('/decks/first-trip-china/'));
+  assert.ok(sm.includes('/decks/chinese-cafe/'));
+
+  const llms = await (await fetch(`${baseUrl}/llms.txt`)).text();
+  assert.ok(llms.includes('/decks/first-trip-china/'));
+});
+
+test('Deep-link /go/:channel forwards startapp and context params cleanly', async () => {
+  const webRes = await fetch(`${baseUrl}/go/web?startapp=custom&word=${encodeURIComponent('你好')}&slug=nihao&from=word-nihao`, {
+    redirect: 'manual',
+  });
+  assert.equal(webRes.status, 302);
+  const webLoc = webRes.headers.get('location');
+  assert.ok(webLoc.includes('amvera.tech'), `web URL should use amvera.tech, got ${webLoc}`);
+  assert.ok(webLoc.includes('startapp=custom'));
+  assert.ok(webLoc.includes('slug=nihao'));
+  assert.ok(webLoc.includes('src=site'));
+
+  const tgRes = await fetch(`${baseUrl}/go/telegram?startapp=restaurant&from=deck-chinese-cafe`, {
+    redirect: 'manual',
+  });
+  assert.equal(tgRes.status, 302);
+  assert.ok(tgRes.headers.get('location').includes('startapp=restaurant'));
+
+  const maxRes = await fetch(`${baseUrl}/go/max?startapp=drama&from=deck-cdrama-phrases`, {
+    redirect: 'manual',
+  });
+  assert.equal(maxRes.status, 302);
+  assert.ok(maxRes.headers.get('location').includes('startapp=drama'));
+});
+
+test('Worksheets page renders inline SVG QR code and site.css contains @media print', async () => {
+  const wsRes = await fetch(`${baseUrl}/tools/worksheets/?words=${encodeURIComponent('你好吗')}`);
+  assert.equal(wsRes.status, 200);
+  const wsHtml = await wsRes.text();
+  assert.ok(wsHtml.includes('ws-qr-box') && wsHtml.includes('<svg'), 'worksheet should contain inline SVG QR code');
+
+  const cssRes = await fetch(`${baseUrl}/css/site.css`);
+  assert.equal(cssRes.status, 200);
+  const css = await cssRes.text();
+  assert.ok(css.includes('@media print'), 'site.css must include @media print');
+  assert.ok(css.includes('@media (max-width: 640px)'), 'site.css must include mobile responsive rules');
+});
+
+test('Admin login + password auth rejects wrong username and supports credential change', async () => {
+  const badUser = await fetch(`${baseUrl}/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'username=wronguser&password=TestLaoshaPass2026!',
+    redirect: 'manual',
+  });
+  assert.equal(badUser.status, 401);
+
+  const okLogin = await fetch(`${baseUrl}/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'username=artem&password=TestLaoshaPass2026!',
+    redirect: 'manual',
+  });
+  assert.equal(okLogin.status, 302);
+  const cookie = okLogin.headers.get('set-cookie').split(';')[0];
+
+  const dash = await (await fetch(`${baseUrl}/admin?tab=dashboard`, { headers: { Cookie: cookie } })).text();
+  assert.ok(dash.includes('вход: artem'));
+  assert.ok(dash.includes('Выйти'));
 });

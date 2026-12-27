@@ -1,3 +1,5 @@
+import { PUBLIC_DECKS } from '../data/seed-content.js';
+
 function escapeXml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -44,7 +46,7 @@ export function renderRobotsTxt(origin) {
   ].join('\n');
 }
 
-export function renderSitemapXml(origin, words, articles) {
+export function renderSitemapXml(origin, words, articles, decks = PUBLIC_DECKS) {
   const today = new Date().toISOString().slice(0, 10);
   const urls = [
     { loc: `${origin}/`, lastmod: today, priority: '1.0' },
@@ -58,6 +60,13 @@ export function renderSitemapXml(origin, words, articles) {
     { loc: `${origin}/journal/`, lastmod: today, priority: '0.8' },
   ];
 
+  for (const d of decks) {
+    urls.push({
+      loc: `${origin}/decks/${encodeURIComponent(d.slug)}/`,
+      lastmod: today,
+      priority: '0.8',
+    });
+  }
   for (const w of words) {
     urls.push({
       loc: `${origin}/dictionary/${encodeURIComponent(w.slug)}`,
@@ -83,7 +92,8 @@ export function renderSitemapXml(origin, words, articles) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items}\n</urlset>\n`;
 }
 
-export function renderLlmsTxt(origin, stats) {
+export function renderLlmsTxt(origin, stats, decks = PUBLIC_DECKS) {
+  const deckLines = decks.map((d) => `- [${d.title}](${origin}/decks/${encodeURIComponent(d.slug)}/): ${d.description}`);
   return [
     '# Лаоша (Laosha)',
     '',
@@ -93,70 +103,22 @@ export function renderLlmsTxt(origin, stats) {
     `- [Главная и поиск](${origin}/): универсальный поиск по иероглифам, пиньиню и русскому переводу, иероглиф дня.`,
     `- [Публичный словарь китайского](${origin}/dictionary/): ${stats.words} проверенных слов (HSK 1: ${stats.hsk1}, HSK 2: ${stats.hsk2}) с тонами, разбором по иероглифам и примерами.`,
     `- [Генератор прописей PDF](${origin}/tools/worksheets/): создание листов А4 с сетками 田字格 и 米字格 для печати.`,
-    `- [Конвертер иероглифов в пиньинь](${origin}/tools/pinyin/): разбивка китайского текста на слова, тоны с цветовой подсветкой и озвучка.`,
-    `- [Тест уровня китайского](${origin}/tools/level-test/): быстрый тест на 8 вопросов для оценки базового уровня HSK 1–2.`,
-    `- [Уровни HSK](${origin}/hsk/): структура уровней HSK 1 и HSK 2 и списки слов.`,
-    `- [Тематические наборы](${origin}/decks/): подборки слов для поездки в Китай, кафе, дорам и старта с нуля.`,
-    `- [Журнал](${origin}/journal/): ${stats.articles} редакторских разборов о тонах, прописях и живой речи.`,
+    `- [Конвертер иероглифов в пиньинь](${origin}/tools/pinyin/): контекстная разбивка китайского текста на пиньинь с цветовой подсветкой тонов и озвучкой.`,
+    `- [Экспресс-тест уровня китайского](${origin}/tools/level-test/): 8 вопросов за 1 минуту для оценки уровня HSK.`,
+    `- [Обучение и программа HSK 1–2](${origin}/hsk/): структура 38 уроков, словари и путь с нуля.`,
+    `- [Тематические наборы слов](${origin}/decks/): готовые колоды для путешествий, кафе, дорам и старта.`,
+    ...deckLines,
+    `- [Журнал Лаоши](${origin}/journal/): ${stats.articles} коротких разборов про тоны, прописи и живую речь.`,
     '',
-    '## Публичное JSON API (только чтение)',
-    `- ${origin}/api/public/search?q=привет — поиск по словарю`,
-    `- ${origin}/api/public/word/nihao — карточка слова в JSON`,
-    `- ${origin}/api/public/stats — статистика открытой базы`,
+    '## Открытые JSON API (только чтение)',
+    `- ${origin}/api/public/stats — статистика базы (слова, уровни HSK, статьи).`,
+    `- ${origin}/api/public/search?q=чай — поиск по иероглифам, пиньиню и переводу.`,
+    `- ${origin}/api/public/word/nihao — карточка слова с примерами и разбором.`,
+    `- ${origin}/api/public/pinyin?text=我去银行 — контекстный разбор текста в пиньинь и тоны.`,
+    '',
+    '## Индексация',
+    `- Карта сайта: ${origin}/sitemap.xml`,
+    `- Правила для роботов: ${origin}/robots.txt`,
     '',
   ].join('\n');
-}
-
-export function websiteJsonLd(origin) {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'WebSite',
-    name: 'Лаоша — китайский язык',
-    url: origin,
-    inLanguage: 'ru',
-    potentialAction: {
-      '@type': 'SearchAction',
-      target: `${origin}/search?q={search_term_string}`,
-      'query-input': 'required name=search_term_string',
-    },
-  };
-}
-
-export function wordJsonLd(origin, word) {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'DefinedTerm',
-    name: `${word.hanzi} (${word.pinyin})`,
-    alternateName: word.pinyin,
-    description: `${word.hanzi} (${word.pinyin}) по-русски означает «${word.ru}». Уровень HSK ${word.hsk}, часть речи: ${word.pos}.`,
-    inDefinedTermSet: `${origin}/dictionary/`,
-    url: `${origin}/dictionary/${encodeURIComponent(word.slug)}`,
-  };
-}
-
-export function articleJsonLd(origin, article) {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'Article',
-    headline: article.title,
-    description: article.excerpt,
-    inLanguage: 'ru',
-    dateModified: article.updated_at,
-    author: { '@type': 'Organization', name: 'Лаоша' },
-    publisher: { '@type': 'Organization', name: 'Лаоша' },
-    mainEntityOfPage: `${origin}/journal/${encodeURIComponent(article.slug)}`,
-  };
-}
-
-export function toolJsonLd(origin, { name, description, path }) {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'SoftwareApplication',
-    name,
-    description,
-    applicationCategory: 'EducationalApplication',
-    operatingSystem: 'Web',
-    offers: { '@type': 'Offer', price: '0', priceCurrency: 'RUB' },
-    url: `${origin}${path}`,
-  };
 }
