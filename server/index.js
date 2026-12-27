@@ -316,6 +316,10 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       }
 
       // SEO & AI Discovery routes
+      if (req.method === 'GET' && pathname === '/googlec3749a188fdac669.html') {
+        sendText(res, 200, 'google-site-verification: googlec3749a188fdac669.html', 'text/html; charset=utf-8');
+        return;
+      }
       if (req.method === 'GET' && pathname === '/robots.txt') {
         sendText(res, 200, renderRobotsTxt(origin));
         return;

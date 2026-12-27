@@ -73,6 +73,13 @@ test('SEO/GEO routes (/robots.txt, /sitemap.xml, /llms.txt) are valid', async ()
   assert.ok(llms.includes('/api/public/search'));
 });
 
+test('Google Search Console verification file is served exactly', async () => {
+  const res = await fetch(baseUrl + '/googlec3749a188fdac669.html', { redirect: 'manual' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.equal(await res.text(), 'google-site-verification: googlec3749a188fdac669.html');
+});
+
 test('Public JSON API: stats, search, word, and pinyin segmentation', async () => {
   const stats = await (await fetch(baseUrl + '/api/public/stats')).json();
   assert.equal(stats.words, 407);
