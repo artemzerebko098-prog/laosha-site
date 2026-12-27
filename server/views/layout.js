@@ -58,6 +58,21 @@ export function renderMarkdownLite(md) {
   return out.join('\n');
 }
 
+const yandexHead = `<meta name="yandex-verification" content="c9902b616c3292c5" />
+<!-- Yandex.Metrika counter -->
+<script type="text/javascript">
+    (function(m,e,t,r,i,k,a){
+        m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+        m[i].l=1*new Date();
+        for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+        k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+    })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=115994115', 'ym');
+
+    ym(115994115, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
+</script>
+<noscript><div><img src="https://mc.yandex.ru/watch/115994115" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
+<!-- /Yandex.Metrika counter -->`;
+
 export function renderLayout({
   title,
   description = 'Лаоша — словарь китайского HSK 1–2, генератор прописей PDF, конвертер пиньиня, тест уровня и тренажёр.',
@@ -67,6 +82,7 @@ export function renderLayout({
   jsonLd = null,
   body = '',
   scripts = [],
+  isAdmin = false,
 }) {
   const navItems = [
     { key: 'hsk', href: '/hsk/', label: 'Обучение' },
@@ -103,6 +119,7 @@ export function renderLayout({
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/site.css" />
   ${ldScripts.join('\n  ')}
+  ${isAdmin ? '' : yandexHead}
 </head>
 <body>
   <header class="site-header">

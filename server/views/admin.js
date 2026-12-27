@@ -30,6 +30,7 @@ export function renderAdminSetup({ error = '', username = '' } = {}) {
     </section>
   `;
   return renderLayout({
+    isAdmin: true,
     title: 'Первый вход — Админка Лаоши',
     noindex: true,
     body,
@@ -61,6 +62,7 @@ export function renderAdminLogin({ error = '', username = '' } = {}) {
     </section>
   `;
   return renderLayout({
+    isAdmin: true,
     title: 'Вход — Админка Лаоши',
     noindex: true,
     body,
@@ -412,6 +414,7 @@ export function renderAdminPanel({
   `;
 
   return renderLayout({
+    isAdmin: true,
     title: 'Админка — Лаоша',
     noindex: true,
     body,
