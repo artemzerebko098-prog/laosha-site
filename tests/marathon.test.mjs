@@ -59,3 +59,12 @@ test('GET /marathon/ renders game, dynamic OG challenge banner, art WebP assets,
   assert.equal(sitemap.status, 200);
   assert.ok((await sitemap.text()).includes('/marathon/'));
 });
+
+test('site marathon share copies the link when native share is missing or rejected', () => {
+  const src = fs.readFileSync(new URL('../public/js/marathon-site.js', import.meta.url), 'utf8');
+  assert.match(src, /data-ms-action="start-level"/);
+  assert.match(src, /data-ms-action="share"/);
+  assert.match(src, /copyPayload/);
+  assert.match(src, /execCommand\('copy'\)/);
+  assert.doesNotMatch(src, /AbortError'\) \{\s*session\.shareNotice = ''/);
+});

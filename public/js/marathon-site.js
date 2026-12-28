@@ -474,18 +474,48 @@ if (root && wordsEl) {
         origin,
       });
       const text = `Мой Лаоша дошёл до ${stage} уровня («${lvl.rank}») в Марафоне китайского воина! Сможешь выше?`;
-      try {
-        if (navigator.share) {
+      const payload = `${text} ${url}`;
+      const copyPayload = async () => {
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(payload);
+            return true;
+          }
+        } catch {
+          /* clipboard can be blocked in embedded browsers */
+        }
+        try {
+          const area = document.createElement('textarea');
+          area.value = payload;
+          area.setAttribute('readonly', '');
+          area.style.position = 'fixed';
+          area.style.left = '-9999px';
+          document.body.appendChild(area);
+          area.select();
+          const ok = document.execCommand('copy');
+          area.remove();
+          return Boolean(ok);
+        } catch {
+          return false;
+        }
+      };
+      let shared = false;
+      if (typeof navigator.share === 'function') {
+        try {
           await navigator.share({ title: 'Марафон китайского воина — Лаоша', text, url });
           session.shareNotice = 'Ссылка отправлена!';
-        } else if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(`${text} ${url}`);
-          session.shareNotice = 'Ссылка скопирована в буфер — отправь другу!';
-        } else {
-          session.shareNotice = url;
+          shared = true;
+        } catch (error) {
+          // Cancel or a WebView rejection: fall through to copying the link
+          // so the tap always has a visible result.
+          void error;
         }
-      } catch {
-        session.shareNotice = `Ссылка: ${url}`;
+      }
+      if (!shared) {
+        const copied = await copyPayload();
+        session.shareNotice = copied
+          ? 'Ссылка скопирована в буфер — отправь другу!'
+          : `Ссылка: ${url}`;
       }
       render();
     }
