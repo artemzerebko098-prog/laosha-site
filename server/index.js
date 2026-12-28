@@ -145,7 +145,7 @@ function buildDeepLinkUrl(channel, baseUrl, searchParams) {
   // Web app URL: forward startapp + rich context params
   const u = new URL(String(baseUrl || 'https://laosha-artemzerebko098.msk1.amvera.tech/'));
   if (safeStartApp) u.searchParams.set('startapp', safeStartApp);
-  for (const key of ['word', 'slug', 'deck', 'lesson', 'level', 'mode', 'article', 'score']) {
+  for (const key of ['word', 'pinyin', 'ru', 'slug', 'deck', 'lesson', 'level', 'mode', 'article', 'score']) {
     const val = searchParams.get(key);
     if (val) u.searchParams.set(key, String(val).slice(0, 100));
   }
@@ -712,7 +712,11 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         const articles = getArticles(db, { onlyPublished: true }).slice(0, 3);
         const { words: featuredWords } = getPublishedWords(db, { hsk: 1, limit: 12 });
         const popularWords = POPULAR_SLUGS.map((s) => getWordBySlug(db, s)).filter(Boolean);
-        sendHtml(res, 200, renderHomePage({ origin, settings, stats, daily, articles, featuredWords, popularWords, decks: PUBLIC_DECKS }));
+        const resolvedDecks = PUBLIC_DECKS.map((d) => ({
+          ...d,
+          words: d.wordSlugs.map((s) => getWordBySlug(db, s)).filter(Boolean),
+        }));
+        sendHtml(res, 200, renderHomePage({ origin, settings, stats, daily, articles, featuredWords, popularWords, decks: resolvedDecks }));
         return;
       }
 
@@ -803,7 +807,8 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
 
       if (req.method === 'GET' && (pathname === '/tools/pinyin' || pathname === '/tools/pinyin/')) {
         recordPageview(db, '/tools/pinyin/');
-        sendHtml(res, 200, renderPinyinTool({ origin }));
+        const initialText = url.searchParams.get('text') || url.searchParams.get('q') || '';
+        sendHtml(res, 200, renderPinyinTool({ origin, initialText }));
         return;
       }
 

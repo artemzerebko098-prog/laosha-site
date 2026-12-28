@@ -121,8 +121,8 @@ function nowIso() {
 function seedIfEmpty(db) {
   const now = nowIso();
 
-  const wordCount = db.prepare('SELECT COUNT(*) AS c FROM words').get().c;
-  if (wordCount === 0) {
+  // Ensure all seed words exist (INSERT OR IGNORE never overwrites existing words or admin edits)
+  {
     const insertWord = db.prepare(`
       INSERT OR IGNORE INTO words
       (slug, hanzi, pinyin, plain_pinyin, ru, hsk, pos, examples_json, notes, verified, published, updated_at)

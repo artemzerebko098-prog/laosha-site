@@ -4,10 +4,28 @@
   const traceSelect = document.getElementById('ws-trace');
   const pinyinCheck = document.getElementById('ws-pinyin');
   const ruCheck = document.getElementById('ws-ru');
+  const sheetsContainer = document.getElementById('ws-sheets');
+  const firstSheet = document.getElementById('ws-sheet');
   const rowsEl = document.getElementById('ws-rows');
   const printBtn = document.getElementById('ws-print-btn');
   const statusEl = document.getElementById('ws-status');
   if (!input || !rowsEl) return;
+
+  const ROWS_PER_PAGE = 12;
+  const headerTemplateHtml = firstSheet?.querySelector('.ws-sheet-header')?.outerHTML || '';
+
+  function pluralRu(n, one, few, many) {
+    const abs = Math.abs(Number(n) || 0);
+    const mod10 = abs % 10;
+    const mod100 = abs % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
+  }
+
+  function escHtml(t) {
+    return String(t || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  }
 
   function cellSvg(char, mode, gridType) {
     const diag =
@@ -17,9 +35,9 @@
         : '';
     let textEl = '';
     if (mode === 'guide') {
-      textEl = '<text x="50" y="72" text-anchor="middle" font-size="64" font-family="\'Noto Sans SC\', sans-serif" fill="#20232B">' + char + '</text>';
+      textEl = '<text x="50" y="72" text-anchor="middle" font-size="64" font-family="\'Noto Sans SC\', sans-serif" fill="#20232B">' + escHtml(char) + '</text>';
     } else if (mode === 'trace') {
-      textEl = '<text x="50" y="72" text-anchor="middle" font-size="64" font-family="\'Noto Sans SC\', sans-serif" fill="#D4CFC5">' + char + '</text>';
+      textEl = '<text x="50" y="72" text-anchor="middle" font-size="64" font-family="\'Noto Sans SC\', sans-serif" fill="#D4CFC5">' + escHtml(char) + '</text>';
     }
     return (
       '<svg viewBox="0 0 100 100">' +
@@ -32,8 +50,31 @@
     );
   }
 
+  function renderRowsHtml(entries, { gridType, traceCount, showPy, showRu }) {
+    return entries
+      .map((entry) => {
+        const cells = [];
+        for (let i = 0; i < 10; i += 1) {
+          const mode = i === 0 ? 'guide' : i <= traceCount ? 'trace' : 'blank';
+          cells.push('<div class="ws-cell">' + cellSvg(entry.char, mode, gridType) + '</div>');
+        }
+        const head =
+          showPy || showRu
+            ? '<div class="ws-row-head">' +
+              (showPy && entry.py ? '<span class="ws-row-py">' + escHtml(entry.py) + '</span>' : '') +
+              (showRu && entry.ru ? '<span class="ws-row-ru">' + escHtml(entry.ru) + '</span>' : '') +
+              '</div>'
+            : '';
+        return '<div class="ws-row">' + head + '<div class="ws-cells">' + cells.join('') + '</div></div>';
+      })
+      .join('');
+  }
+
   let timer = null;
+  let renderToken = 0;
+
   async function render() {
+    const token = ++renderToken;
     const raw = input.value.trim();
     const gridType = gridSelect.value;
     const traceCount = Number(traceSelect.value) || 3;
@@ -42,13 +83,17 @@
 
     const hanziChars = [...raw].filter((ch) => /\p{Script=Han}/u.test(ch));
     if (!hanziChars.length) {
-      rowsEl.innerHTML = '<p class="muted">Введите хотя бы один китайский иероглиф выше.</p>';
+      if (sheetsContainer && firstSheet) {
+        sheetsContainer.innerHTML = '';
+        sheetsContainer.appendChild(firstSheet);
+      }
+      rowsEl.innerHTML = '<p class="muted">Введи хотя бы один китайский иероглиф выше.</p>';
       if (previewEl) previewEl.hidden = true;
-      statusEl.textContent = 'Нет иероглифов';
+      if (statusEl) statusEl.textContent = '0 знаков · 0 листов А4';
       return;
     }
 
-    statusEl.textContent = 'Обновляем лист…';
+    if (statusEl) statusEl.textContent = 'Обновляем листы…';
     let tokens = [];
     try {
       const res = await fetch('/api/public/pinyin?text=' + encodeURIComponent(raw));
@@ -57,10 +102,11 @@
     } catch {
       tokens = hanziChars.map((ch) => ({ hanzi: ch, pinyin: '', ru: '' }));
     }
+    if (token !== renderToken) return;
 
     const rowEntries = [];
     for (const tok of tokens) {
-      const chars = [...tok.hanzi];
+      const chars = [...tok.hanzi].filter((ch) => /\p{Script=Han}/u.test(ch));
       const pyParts = String(tok.pinyin || '').split(/\s+/).filter(Boolean);
       chars.forEach((ch, idx) => {
         rowEntries.push({
@@ -71,27 +117,52 @@
       });
     }
 
-    const limited = rowEntries.slice(0, 14);
-    rowsEl.innerHTML = limited
-      .map((entry) => {
-        const cells = [];
-        for (let i = 0; i < 10; i += 1) {
-          const mode = i === 0 ? 'guide' : i <= traceCount ? 'trace' : 'blank';
-          cells.push('<div class="ws-cell">' + cellSvg(entry.char, mode, gridType) + '</div>');
-        }
-        const head =
-          showPy || showRu
-            ? '<div class="ws-row-head">' +
-              (showPy && entry.py ? '<span class="ws-row-py">' + entry.py + '</span>' : '') +
-              (showRu && entry.ru ? '<span class="ws-row-ru">' + entry.ru + '</span>' : '') +
-              '</div>'
-            : '';
-        return '<div class="ws-row">' + head + '<div class="ws-cells">' + cells.join('') + '</div></div>';
-      })
-      .join('');
+    // Automatic multi-page A4 pagination — never silently drop characters!
+    const pages = [];
+    for (let i = 0; i < rowEntries.length; i += ROWS_PER_PAGE) {
+      pages.push(rowEntries.slice(i, i + ROWS_PER_PAGE));
+    }
 
-    statusEl.textContent = 'Строк на листе: ' + limited.length + ' · Готово к печати А4';
-    renderStrokePreview(limited);
+    const renderOpts = { gridType, traceCount, showPy, showRu };
+
+    if (sheetsContainer && firstSheet) {
+      // Remove any extra sheets from previous render while keeping firstSheet & #ws-rows intact
+      sheetsContainer.querySelectorAll('.worksheet-sheet[data-extra-sheet]').forEach((el) => el.remove());
+      const firstSub = firstSheet.querySelector('.ws-sheet-sub');
+      if (firstSub) {
+        firstSub.textContent = pages.length > 1
+          ? 'Лист 1 из ' + pages.length + ' · А4 · словарь и озвучка на laosha-cn.ru'
+          : 'Лист А4 · словарь и озвучка на laosha-cn.ru';
+      }
+      rowsEl.innerHTML = renderRowsHtml(pages[0] || [], renderOpts);
+
+      for (let p = 1; p < pages.length; p += 1) {
+        const sheet = document.createElement('div');
+        sheet.className = 'worksheet-sheet';
+        sheet.setAttribute('data-extra-sheet', String(p + 1));
+        sheet.setAttribute('aria-label', 'Лист прописей А4 №' + (p + 1));
+        sheet.innerHTML =
+          headerTemplateHtml +
+          '<div class="ws-rows">' + renderRowsHtml(pages[p], renderOpts) + '</div>';
+        const sub = sheet.querySelector('.ws-sheet-sub');
+        if (sub) {
+          sub.textContent = 'Лист ' + (p + 1) + ' из ' + pages.length + ' · А4 · словарь и озвучка на laosha-cn.ru';
+        }
+        sheetsContainer.appendChild(sheet);
+      }
+    } else {
+      rowsEl.innerHTML = renderRowsHtml(rowEntries, renderOpts);
+    }
+
+    const totalChars = rowEntries.length;
+    const totalPages = pages.length;
+    if (statusEl) {
+      statusEl.textContent =
+        totalChars + ' ' + pluralRu(totalChars, 'знак', 'знака', 'знаков') +
+        ' · ' +
+        totalPages + ' ' + pluralRu(totalPages, 'лист', 'листа', 'листов') + ' А4 · Готово к печати';
+    }
+    renderStrokePreview(rowEntries);
   }
 
   // Экранный предпросмотр порядка черт (в печать А4 не попадает)
@@ -109,9 +180,6 @@
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     return strokeCache[ch];
-  }
-  function escHtml(t) {
-    return String(t || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   }
   async function renderStrokePreview(entries) {
     if (!previewEl || !previewChars) return;
@@ -145,7 +213,7 @@
         const n = d.strokes.length;
         return (
           '<div class="ws-stroke-char"><div class="ws-stroke-char-label"><span class="zh">' + escHtml(e.char) + '</span>' +
-          '<small>' + n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? 'черта' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'черты' : 'черт') + '</small></div>' +
+          '<small>' + n + ' ' + pluralRu(n, 'черта', 'черты', 'черт') + '</small></div>' +
           '<div class="stroke-steps">' + tiles + '</div></div>'
         );
       })
@@ -160,17 +228,20 @@
   }
 
   [input, gridSelect, traceSelect, pinyinCheck, ruCheck].forEach((el) => {
+    if (!el) return;
     el.addEventListener('input', schedule);
     el.addEventListener('change', schedule);
   });
 
-  document.querySelectorAll('[data-preset]').forEach((btn) => {
+  document.querySelectorAll('[data-ws-preset], [data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      input.value = btn.getAttribute('data-preset');
+      const val = btn.getAttribute('data-ws-preset') || btn.getAttribute('data-preset') || '';
+      input.value = val;
+      clearTimeout(timer);
       render();
     });
   });
 
-  printBtn.addEventListener('click', () => window.print());
+  if (printBtn) printBtn.addEventListener('click', () => window.print());
   render();
 })();

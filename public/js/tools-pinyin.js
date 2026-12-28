@@ -22,7 +22,7 @@
   async function convert() {
     const text = input.value.trim();
     if (!text) {
-      tokensEl.innerHTML = '<span class="muted">Введите китайский текст выше.</span>';
+      tokensEl.innerHTML = '<span class="muted">Введи китайский текст выше.</span>';
       plainEl.textContent = '';
       if (warnEl) warnEl.hidden = true;
       lastPlain = '';
@@ -77,7 +77,7 @@
 
       if (warnEl) {
         if (unknownChars.length > 0) {
-          warnEl.textContent = 'Не удалось определить пиньинь для редких знаков: ' + [...new Set(unknownChars)].join(', ') + '. Проверьте написание.';
+          warnEl.textContent = 'Не удалось определить пиньинь для редких знаков: ' + [...new Set(unknownChars)].join(', ') + '. Проверь написание.';
           warnEl.hidden = false;
         } else {
           warnEl.hidden = true;
@@ -115,6 +115,12 @@
       setTimeout(() => (copyBtn.textContent = 'Скопировать пиньинь'), 1600);
     } catch {}
   });
+
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qText = params.get('text') || params.get('q');
+    if (qText && qText.trim()) input.value = qText.trim();
+  } catch {}
 
   convert();
 })();

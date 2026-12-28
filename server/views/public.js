@@ -1,4 +1,4 @@
-import { esc, formatRuDate, renderLayout, renderMarkdownLite } from './layout.js';
+import { esc, formatRuDate, pluralRu, renderLayout, renderMarkdownLite } from './layout.js';
 import { pinyinPerCharacter } from '../../shared/pinyin.js';
 import { loadStrokeData } from '../strokes.js';
 
@@ -103,7 +103,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           </div>
 
           <div class="hero-stats-inline">
-            <span><strong>${stats.words}</strong> проверенных слов HSK 1–2</span>
+            <span><strong>${stats.words}</strong> ${pluralRu(stats.words, 'проверенное слово', 'проверенных слова', 'проверенных слов')} HSK 1–2</span>
             <span class="dot-sep">·</span>
             <span><strong>38</strong> коротких уроков в приложении</span>
             <span class="dot-sep">·</span>
@@ -149,7 +149,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
         <div class="section-head">
           <div>
             <div class="eyebrow">Попробуй прямо сейчас</div>
-            <h2>Иероглиф дня</h2>
+            <h2>Слово дня</h2>
           </div>
           <a class="section-link" href="/dictionary/">Открыть весь словарь (${stats.words}) →</a>
         </div>
@@ -183,7 +183,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow">Выберите свой сценарий</div>
+            <div class="eyebrow">Выбери свой сценарий</div>
             <h2>С чего начать китайский сегодня</h2>
           </div>
         </div>
@@ -206,7 +206,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           <a class="goal-card" href="/hsk/">
             <span class="pill pill-ink">HSK 1–2</span>
             <h3>Подготовка к HSK 1–2</h3>
-            <p>38 структурированных уроков, ${stats.words} проверенных слов, прописи А4 и быстрый тест уровня.</p>
+            <p>38 структурированных уроков, ${stats.words} ${pluralRu(stats.words, 'проверенное слово', 'проверенных слова', 'проверенных слов')}, прописи А4 и быстрый тест уровня.</p>
             <span class="tool-link">Смотреть программу HSK →</span>
           </a>
         </div>
@@ -234,7 +234,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           <a class="tool-card" href="/tools/pinyin/">
             <div class="tool-icon">ā</div>
             <h3>Конвертер в пиньинь</h3>
-            <p>Вставьте китайский текст — покажем точный пиньинь с учётом контекста, цвета тонов и озвучку.</p>
+            <p>Вставь китайский текст — покажем точный пиньинь с учётом контекста, цвета тонов и озвучку.</p>
             <span class="tool-link">Разобрать текст →</span>
           </a>
 
@@ -331,7 +331,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           ${decks
             .map(
               (d) => `<a class="deck-preview-card" href="/decks/${encodeURIComponent(d.slug)}/">
-                <div class="word-badges"><span class="pill pill-coral">${esc(d.badge)}</span><span class="muted">${d.wordSlugs.length} слов</span></div>
+                <div class="word-badges"><span class="pill pill-coral">${esc(d.badge)}</span><span class="muted">${(d.words ? d.words.length : d.wordSlugs.length)} ${pluralRu(d.words ? d.words.length : d.wordSlugs.length, 'слово', 'слова', 'слов')}</span></div>
                 <h3>${esc(d.title)}</h3>
                 <p class="muted">${esc(d.description)}</p>
                 <span class="tool-link">Открыть набор →</span>
@@ -349,7 +349,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
             <div class="eyebrow">Публичная база</div>
             <h2>Популярные слова из словаря HSK 1–2</h2>
           </div>
-          <a class="section-link" href="/dictionary/">Все ${stats.words} слов →</a>
+          <a class="section-link" href="/dictionary/">Все ${stats.words} ${pluralRu(stats.words, 'слово', 'слова', 'слов')} →</a>
         </div>
         <div class="word-grid">
           ${featuredWords
@@ -391,6 +391,22 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
         </div>
       </div>
     </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="channels-card">
+          <div class="channels-copy">
+            <div class="eyebrow">Каналы Лаоши</div>
+            <h2>Слово дня, разборы и короткие ролики — каждый день</h2>
+            <p class="muted">Подписывайся там, где удобнее читать: публикуем живые китайские фразы, ловушки тонов и разборы иероглифов без воды.</p>
+          </div>
+          <div class="channels-actions">
+            <a class="btn btn-primary" href="https://t.me/laosha_cn" target="_blank" rel="noopener">Подписаться в Telegram</a>
+            <a class="btn btn-outline" href="https://max.ru/channel_Laosha_cn" target="_blank" rel="noopener">Подписаться в MAX</a>
+          </div>
+        </div>
+      </div>
+    </section>
   `;
 
   return renderLayout({
@@ -410,7 +426,7 @@ export function renderSearchPage({ origin, query, results }) {
         <div class="eyebrow">Поиск по словарю</div>
         <h1>${query ? `Результаты для «${esc(query)}»` : 'Поиск по словарю Лаоши'}</h1>
         <form class="hero-search" action="/search" method="GET" role="search">
-          <input type="search" name="q" value="${esc(query)}" placeholder="Введите иероглиф, пиньинь или перевод..." />
+          <input type="search" name="q" value="${esc(query)}" placeholder="Введи иероглиф, пиньинь или перевод..." />
           <button type="submit" class="btn btn-primary">Найти</button>
         </form>
       </div>
@@ -438,9 +454,9 @@ export function renderSearchPage({ origin, query, results }) {
             : `<div class="empty-box">
                  <img src="/img/laosha-teach.png" alt="Лаоша записывает слово" width="110" height="110" />
                  <h2>Пока нет такого слова в словаре</h2>
-                 <p>Мы автоматически записали ваш запрос «${esc(query)}» — редакция Лаоши скоро добавит карточку с озвучкой и примерами.</p>
+                 <p>Мы автоматически записали твой запрос «${esc(query)}» — редакция Лаоши скоро добавит карточку с озвучкой и примерами.</p>
                  <div class="empty-actions">
-                   <a class="btn btn-primary" href="/tools/pinyin/">Проверить в конвертере пиньиня</a>
+                   <a class="btn btn-primary" href="/tools/pinyin/${query ? `?text=${encodeURIComponent(query)}` : ''}">Проверить в конвертере пиньиня</a>
                    <a class="btn btn-outline" href="/dictionary/">Открыть весь словарь</a>
                  </div>
                </div>`
@@ -503,7 +519,7 @@ export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
 
   return renderLayout({
     title: hsk ? `Словарь HSK ${hsk} — Лаоша` : 'Словарь китайского языка HSK 1–2 — Лаоша',
-    description: `${stats.words} китайских слов с пиньинем, озвучкой и примерами предложений.`,
+    description: `${stats.words} ${pluralRu(stats.words, 'китайское слово', 'китайских слова', 'китайских слов')} с пиньинем, озвучкой и примерами предложений.`,
     activeNav: 'dictionary',
     canonical: `${origin}/dictionary/`,
     body,
@@ -575,7 +591,7 @@ function renderStrokeLab(chars, perChar, word) {
           <section class="stroke-lab" id="stroke-order" data-stroke-lab aria-labelledby="stroke-order-title">
             <div class="stroke-lab-head">
               <h2 id="stroke-order-title">Порядок черт${multi ? '' : ` <span class="zh">${esc(first.ch)}</span>`}</h2>
-              <p class="muted">${multi ? 'Выберите иероглиф и посмотрите, как он пишется черта за чертой.' : 'Посмотрите, как иероглиф пишется черта за чертой.'} Можно запустить анимацию, листать черты по одной или обвести иероглиф самому.</p>
+              <p class="muted">${multi ? 'Выбери иероглиф и посмотри, как он пишется черта за чертой.' : 'Посмотри, как иероглиф пишется черта за чертой.'} Можно запустить анимацию, листать черты по одной или обвести иероглиф самому.</p>
             </div>
             ${tabs}
             <div class="stroke-stage">
@@ -613,7 +629,8 @@ export function renderWordPage({ origin, word, related }) {
     word.examples[0] ? `. Пример в живой речи: «${word.examples[0].zh}» (${word.examples[0].py}) — «${word.examples[0].ru}»` : ''
   }.`;
 
-  const wordDeepQuery = `startapp=custom&word=${encodeURIComponent(word.hanzi)}&slug=${encodeURIComponent(word.slug)}`;
+  const wordStartApp = `word_${word.slug}`;
+  const wordDeepQuery = `startapp=${encodeURIComponent(wordStartApp)}&word=${encodeURIComponent(word.hanzi)}&pinyin=${encodeURIComponent(word.pinyin)}&ru=${encodeURIComponent(word.ru)}&slug=${encodeURIComponent(word.slug)}`;
 
   const body = `
     <section class="page-head">
@@ -638,7 +655,7 @@ export function renderWordPage({ origin, word, related }) {
             <div class="word-hero-pinyin">${esc(word.pinyin)}</div>
             <div class="word-hero-ru">${esc(word.ru)}</div>
             <div class="word-hero-actions">
-              <button class="btn-audio btn-audio-lg" type="button" data-speak="${esc(word.hanzi)}">▶ Произнести (zh-CN)</button>
+              <button class="btn-audio btn-audio-lg" type="button" data-speak="${esc(word.hanzi)}">▶ Произнести</button>
               <a class="btn btn-primary" href="/go/web?${wordDeepQuery}&from=word-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Учить ${esc(word.hanzi)} в Лаоше</a>
               <a class="btn btn-outline" href="/tools/worksheets/?words=${encodeURIComponent(word.hanzi)}">Пропись PDF</a>
             </div>
@@ -701,11 +718,11 @@ ${renderStrokeLab(chars, perChar, word)}
         <aside class="word-sidebar">
           <div class="sidebar-card">
             <h3>Закрепить ${esc(word.hanzi)}</h3>
-            <p class="muted">Добавьте ${esc(word.hanzi)} в ежедневное повторение в тренажёре Лаоши или распечатайте лист прописей.</p>
+            <p class="muted">Добавь ${esc(word.hanzi)} в ежедневное повторение в тренажёре Лаоши или распечатай лист прописей.</p>
             <div class="stack-sm">
               <a class="btn btn-primary" href="/go/web?${wordDeepQuery}&from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в тренажёре</a>
-              <a class="btn btn-outline" href="/go/telegram?startapp=custom&from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в Telegram</a>
-              <a class="btn btn-outline" href="/go/max?startapp=custom&from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в MAX</a>
+              <a class="btn btn-outline" href="/go/telegram?startapp=${encodeURIComponent(wordStartApp)}&from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в Telegram</a>
+              <a class="btn btn-outline" href="/go/max?startapp=${encodeURIComponent(wordStartApp)}&from=word-side-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Открыть в MAX</a>
             </div>
           </div>
 
@@ -760,7 +777,7 @@ export function renderHskPage({ origin, stats, hsk1Sample, hsk2Sample }) {
     <section class="section">
       <div class="container split-2">
         <div class="info-card">
-          <span class="badge-hsk">HSK 1 · ${stats.hsk1} слов</span>
+          <span class="badge-hsk">HSK 1 · ${stats.hsk1} ${pluralRu(stats.hsk1, 'слово', 'слова', 'слов')}</span>
           <h2>Первые шаги с нуля</h2>
           <p class="muted">Приветствия, числа, время, еда, семья, базовые глаголы и простые вопросы. Достаточно, чтобы представиться и сориентироваться в Китае.</p>
           <div class="mini-words">
@@ -773,7 +790,7 @@ export function renderHskPage({ origin, stats, hsk1Sample, hsk2Sample }) {
         </div>
 
         <div class="info-card">
-          <span class="badge-hsk">HSK 2 · ${stats.hsk2} слов</span>
+          <span class="badge-hsk">HSK 2 · ${stats.hsk2} ${pluralRu(stats.hsk2, 'слово', 'слова', 'слов')}</span>
           <h2>Уверенная повседневная речь</h2>
           <p class="muted">Диалоги в магазине, транспорте, на работе и с друзьями. Связки «потому что / поэтому», планы, эмоции и описания.</p>
           <div class="mini-words">
@@ -811,8 +828,8 @@ export function renderDecksPage({ origin, decks }) {
       <div class="container stack-lg">
         ${decks
           .map((deck) => {
-            const pack = deck.appPack || 'quiz';
-            const deepQ = `startapp=${encodeURIComponent(pack)}&deck=${encodeURIComponent(deck.slug)}`;
+            const deckStartApp = `deck_${deck.slug}`;
+            const deepQ = `startapp=${encodeURIComponent(deckStartApp)}&deck=${encodeURIComponent(deck.slug)}`;
             return `<article class="deck-card" id="${esc(deck.slug)}">
               <div class="deck-head">
                 <div>
@@ -857,8 +874,8 @@ export function renderDecksPage({ origin, decks }) {
 }
 
 export function renderDeckDetailPage({ origin, deck, otherDecks = [] }) {
-  const pack = deck.appPack || 'quiz';
-  const deepQ = `startapp=${encodeURIComponent(pack)}&deck=${encodeURIComponent(deck.slug)}`;
+  const deckStartApp = `deck_${deck.slug}`;
+  const deepQ = `startapp=${encodeURIComponent(deckStartApp)}&deck=${encodeURIComponent(deck.slug)}`;
   const allHanzi = deck.words.map((w) => w.hanzi).join(' ');
 
   const body = `
@@ -869,14 +886,14 @@ export function renderDeckDetailPage({ origin, deck, otherDecks = [] }) {
         </nav>
         <div class="word-badges" style="margin-top:0.7rem;">
           <span class="pill pill-coral">${esc(deck.badge)}</span>
-          <span class="pill pill-ink">${deck.words.length} слов</span>
+          <span class="pill pill-ink">${deck.words.length} ${pluralRu(deck.words.length, 'слово', 'слова', 'слов')}</span>
         </div>
         <h1>${esc(deck.title)}</h1>
         <p class="page-lead">${esc(deck.description)}</p>
         <div class="hero-cta-row" style="margin-top:1rem;">
           <a class="btn btn-primary" href="/go/web?${deepQ}&from=deck-page-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Учить набор в Лаоше</a>
-          <a class="btn btn-outline" href="/go/telegram?startapp=${encodeURIComponent(pack)}&from=deck-page-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Открыть в Telegram</a>
-          <a class="btn btn-outline" href="/go/max?startapp=${encodeURIComponent(pack)}&from=deck-page-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Открыть в MAX</a>
+          <a class="btn btn-outline" href="/go/telegram?startapp=${encodeURIComponent(deckStartApp)}&from=deck-page-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Открыть в Telegram</a>
+          <a class="btn btn-outline" href="/go/max?startapp=${encodeURIComponent(deckStartApp)}&from=deck-page-${encodeURIComponent(deck.slug)}" target="_blank" rel="noopener">Открыть в MAX</a>
           <a class="btn btn-outline" href="/tools/worksheets/?words=${encodeURIComponent(allHanzi)}">Прописи PDF</a>
         </div>
       </div>
@@ -924,7 +941,7 @@ export function renderDeckDetailPage({ origin, deck, otherDecks = [] }) {
 
   return renderLayout({
     title: `${deck.title} — набор китайских слов | Лаоша`,
-    description: `${deck.description} ${deck.words.length} слов с пиньинем, озвучкой и прописями PDF.`,
+    description: `${deck.description} ${deck.words.length} ${pluralRu(deck.words.length, 'слово', 'слова', 'слов')} с пиньинем, озвучкой и прописями PDF.`,
     activeNav: 'decks',
     canonical: `${origin}/decks/${encodeURIComponent(deck.slug)}/`,
     jsonLd: deckJsonLd(origin, deck),

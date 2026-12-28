@@ -119,9 +119,9 @@ test('Favicons are served and linked from public and admin pages', async () => {
 
 test('Public JSON API: stats, search, word, and pinyin segmentation', async () => {
   const stats = await (await fetch(baseUrl + '/api/public/stats')).json();
-  assert.equal(stats.words, 407);
+  assert.equal(stats.words, 410);
   assert.equal(stats.hsk1, 166);
-  assert.equal(stats.hsk2, 241);
+  assert.equal(stats.hsk2, 244);
   assert.equal(stats.articles, 3);
 
   const searchRes = await (await fetch(baseUrl + '/api/public/search?q=' + encodeURIComponent('как сказать привет'))).json();

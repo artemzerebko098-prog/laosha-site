@@ -39,7 +39,7 @@ export const PUBLIC_DECKS = [
     title: 'В китайском кафе и ресторане',
     badge: 'Еда и напитки',
     description: 'Как заказать чай, лапшу или рис, попросить счёт и не запутаться в базовом меню.',
-    wordSlugs: ['chi', 'he', 'cha', 'shui', 'mifan', 'miantiao', 'cai', 'shuiguo', 'kafei', 'niunai', 'haochi', 'fuwuyuan'],
+    wordSlugs: ['chi', 'he', 'cha', 'shui', 'mifan', 'mian', 'cai', 'shuiguo', 'kafei', 'niunai', 'haochi', 'fuwuyuan', 'maidan'],
   },
   {
     slug: 'hsk1-starter',

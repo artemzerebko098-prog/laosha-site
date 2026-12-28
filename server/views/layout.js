@@ -1,3 +1,12 @@
+export function pluralRu(n, one, few, many) {
+  const abs = Math.abs(Number(n) || 0);
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
 export function esc(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -192,7 +201,6 @@ export function renderLayout({
           <li><a href="/decks/first-trip-china/">Первая поездка в Китай</a></li>
           <li><a href="/decks/chinese-cafe/">В китайском кафе</a></li>
           <li><a href="/journal/">Журнал Лаоши</a></li>
-          <li><a href="/llms.txt">llms.txt (для ИИ)</a></li>
         </ul>
       </div>
       <div>
@@ -201,13 +209,11 @@ export function renderLayout({
           <li><a href="/go/web?from=footer" target="_blank" rel="noopener">Открыть в браузере</a></li>
           <li><a href="/go/telegram?from=footer" target="_blank" rel="noopener">Telegram Mini App</a></li>
           <li><a href="/go/max?from=footer" target="_blank" rel="noopener">MAX Mini App</a></li>
-          <li><a href="/admin">Админка</a></li>
         </ul>
       </div>
     </div>
     <div class="container footer-bottom">
       <span>© ${new Date().getFullYear()} Лаоша — китайский, который ты поймёшь</span>
-      <span><a href="/sitemap.xml">sitemap.xml</a> · <a href="/robots.txt">robots.txt</a></span>
     </div>
   </footer>
 
