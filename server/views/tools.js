@@ -116,6 +116,12 @@ export function renderWorksheetsTool({ origin, initialWords = '你好 谢谢 茶
           </div>
         </div>
 
+        <div class="ws-stroke-preview no-print" id="ws-stroke-preview" hidden>
+          <h2>Порядок черт</h2>
+          <p class="muted">Как пишется каждый иероглиф с листа: новая черта на каждом шаге выделена цветом.</p>
+          <div class="ws-stroke-chars" id="ws-stroke-chars"></div>
+        </div>
+
         <div class="worksheet-sheet" id="ws-sheet" aria-label="Предпросмотр листа прописей А4">
           <div class="ws-sheet-header">
             <div class="ws-sheet-brand">

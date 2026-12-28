@@ -1,5 +1,6 @@
 import { esc, formatRuDate, renderLayout, renderMarkdownLite } from './layout.js';
 import { pinyinPerCharacter } from '../../shared/pinyin.js';
+import { loadStrokeData } from '../strokes.js';
 
 function wordJsonLd(origin, word) {
   return {
@@ -499,6 +500,102 @@ export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
   });
 }
 
+function strokeCountLabel(n) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return `${n} черта`;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return `${n} черты`;
+  return `${n} черт`;
+}
+
+const TIAN_LINES = `<rect x="6" y="6" width="1012" height="1012" rx="40" fill="#FFFFFF" stroke="#D8D2C5" stroke-width="12" />
+      <line x1="512" y1="6" x2="512" y2="1018" stroke="#E5E0D6" stroke-width="8" stroke-dasharray="36 36" />
+      <line x1="6" y1="512" x2="1018" y2="512" stroke="#E5E0D6" stroke-width="8" stroke-dasharray="36 36" />
+      <line x1="6" y1="6" x2="1018" y2="1018" stroke="#EFECE4" stroke-width="7" stroke-dasharray="28 36" />
+      <line x1="1018" y1="6" x2="6" y2="1018" stroke="#EFECE4" stroke-width="7" stroke-dasharray="28 36" />`;
+
+// Иероглиф в клетке 田字格, показаны первые `shown` черт; черта `highlight` выделена коралловым.
+function strokeSvg(strokes, { shown = strokes.length, highlight = -1, ghost = true, cls = '' } = {}) {
+  const paths = strokes
+    .map((d, i) => {
+      if (i >= shown) return ghost ? `<path d="${d}" class="st-ghost" />` : '';
+      return `<path d="${d}" class="${i === highlight ? 'st-current' : 'st-done'}" />`;
+    })
+    .join('');
+  return `<svg class="stroke-svg ${cls}" viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">
+      ${TIAN_LINES}
+      <g transform="translate(0, 900) scale(1, -1)">${paths}</g>
+    </svg>`;
+}
+
+function renderStrokeLab(chars, perChar, word) {
+  const items = chars
+    .map((ch, idx) => ({ ch, py: perChar ? perChar[idx] : word.pinyin, data: loadStrokeData(ch) }))
+    .filter((it) => it.data);
+  if (!items.length) return '';
+  const first = items[0];
+  const n = first.data.strokes.length;
+  const multi = items.length > 1;
+  const payload = JSON.stringify(
+    items.map((it) => ({ char: it.ch, pinyin: it.py || '', strokes: it.data.strokes })),
+  ).replace(/</g, '\\u003c');
+
+  const tabs = multi
+    ? `<div class="stroke-tabs" role="tablist" aria-label="Иероглифы слова">
+        ${items
+          .map(
+            (it, i) => `<button type="button" class="stroke-tab${i === 0 ? ' is-active' : ''}" role="tab" aria-selected="${i === 0}" data-stroke-tab="${i}">
+              <span class="zh">${esc(it.ch)}</span>${it.py ? `<small>${esc(it.py)}</small>` : ''}
+            </button>`,
+          )
+          .join('')}
+      </div>`
+    : '';
+
+  const steps = first.data.strokes
+    .map(
+      (_d, k) => `<button type="button" class="stroke-step${k === n - 1 ? ' is-active' : ''}" data-stroke-step="${k + 1}" aria-label="Показать ${k + 1}-ю черту">
+          ${strokeSvg(first.data.strokes, { shown: k + 1, highlight: k, ghost: false })}
+          <span class="stroke-step-num">${k + 1}</span>
+        </button>`,
+    )
+    .join('');
+
+  return `
+          <section class="stroke-lab" id="stroke-order" data-stroke-lab aria-labelledby="stroke-order-title">
+            <div class="stroke-lab-head">
+              <h2 id="stroke-order-title">Порядок черт${multi ? '' : ` <span class="zh">${esc(first.ch)}</span>`}</h2>
+              <p class="muted">${multi ? 'Выберите иероглиф и посмотрите, как он пишется черта за чертой.' : 'Посмотрите, как иероглиф пишется черта за чертой.'} Можно запустить анимацию, листать черты по одной или обвести иероглиф самому.</p>
+            </div>
+            ${tabs}
+            <div class="stroke-stage">
+              <div class="stroke-board" data-stroke-board>
+                <div class="stroke-board-static" data-stroke-static>${strokeSvg(first.data.strokes, { shown: n, highlight: n - 1 })}</div>
+                <div class="stroke-board-quiz" data-stroke-quiz hidden></div>
+              </div>
+              <div class="stroke-panel">
+                <div class="stroke-meta">
+                  <span class="stroke-char zh" data-stroke-char>${esc(first.ch)}</span>
+                  <span class="stroke-char-py" data-stroke-py>${esc(first.py || '')}</span>
+                  <span class="stroke-badge" data-stroke-count>${strokeCountLabel(n)}</span>
+                </div>
+                <div class="stroke-indicator" data-stroke-indicator aria-live="polite">Черта ${n} из ${n}</div>
+                <div class="stroke-controls" role="group" aria-label="Управление показом черт">
+                  <button type="button" class="stroke-btn stroke-btn-primary" data-stroke-play>▶ Анимация</button>
+                  <button type="button" class="stroke-btn stroke-btn-step" data-stroke-prev aria-label="Предыдущая черта">←</button>
+                  <button type="button" class="stroke-btn stroke-btn-step" data-stroke-next aria-label="Следующая черта">→</button>
+                  <button type="button" class="stroke-btn" data-stroke-replay>↻ Повторить</button>
+                  <button type="button" class="stroke-btn" data-stroke-trace>✎ Обвести</button>
+                </div>
+                <p class="stroke-hint muted" data-stroke-hint>Нажмите на любую клетку в раскадровке ниже, чтобы перейти к этой черте.</p>
+              </div>
+            </div>
+            <div class="stroke-steps-title">Пошаговая раскадровка черт</div>
+            <div class="stroke-steps" data-stroke-steps>${steps}</div>
+            <script type="application/json" data-stroke-data>${payload}</script>
+          </section>`;
+}
+
 export function renderWordPage({ origin, word, related }) {
   const chars = [...word.hanzi].filter((ch) => /\p{Script=Han}/u.test(ch));
   const perChar = pinyinPerCharacter(word.hanzi, word.pinyin);
@@ -552,13 +649,17 @@ export function renderWordPage({ origin, word, related }) {
           <div class="char-breakdown">
             ${chars
               .map(
-                (ch, idx) => `<div class="char-tile">
+                (ch, idx) => `${loadStrokeData(ch)
+                  ? `<button type="button" class="char-tile char-tile-btn" data-stroke-jump="${esc(ch)}" aria-label="Порядок черт иероглифа ${esc(ch)}" title="Порядок черт">`
+                  : '<div class="char-tile">'}
                   ${tianGridSvg(ch)}
                   <div class="char-tile-py">${esc(perChar ? perChar[idx] : word.pinyin)}</div>
-                </div>`,
+                  ${loadStrokeData(ch) ? '<div class="char-tile-hint">по чертам</div>' : ''}
+                ${loadStrokeData(ch) ? '</button>' : '</div>'}`,
               )
               .join('')}
           </div>
+${renderStrokeLab(chars, perChar, word)}
 
           ${
             word.notes
@@ -628,6 +729,7 @@ export function renderWordPage({ origin, word, related }) {
     canonical: `${origin}/dictionary/${encodeURIComponent(word.slug)}`,
     jsonLd: wordJsonLd(origin, word),
     body,
+    scripts: ['/js/strokes.js'],
   });
 }
 

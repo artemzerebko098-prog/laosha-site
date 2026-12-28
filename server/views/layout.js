@@ -28,7 +28,8 @@ export function renderMarkdownLite(md) {
   const inline = (txt) =>
     esc(txt)
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/`([^`]+)`/g, '<code>$1</code>');
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\[([^\]\n]+?)\]\((\/(?!\/)[^\s)]*|https:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
 
   for (const raw of lines) {
     const line = raw.trim();

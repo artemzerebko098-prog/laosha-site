@@ -5,13 +5,15 @@
   "type": "module",
   "description": "Лаоша — образовательная платформа и публичный словарь китайского языка",
   "scripts": {
-    "start": "(test -d node_modules/pinyin-pro && test -d node_modules/qrcode || npm install --omit=dev --no-audit --no-fund) && node --experimental-sqlite --disable-warning=ExperimentalWarning server/index.js",
+    "start": "(test -d node_modules/pinyin-pro && test -d node_modules/qrcode && test -d node_modules/hanzi-writer && test -d node_modules/hanzi-writer-data || npm install --omit=dev --no-audit --no-fund) && node --experimental-sqlite --disable-warning=ExperimentalWarning server/index.js",
     "test": "node --experimental-sqlite --disable-warning=ExperimentalWarning --test --test-concurrency=1 tests/*.test.mjs"
   },
   "engines": {
     "node": ">=22.5.0"
   },
   "dependencies": {
+    "hanzi-writer": "^3.7.3",
+    "hanzi-writer-data": "^2.0.1",
     "pinyin-pro": "^3.29.5",
     "qrcode": "^1.5.4"
   }

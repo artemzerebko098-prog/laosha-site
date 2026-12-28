@@ -57,6 +57,7 @@ import { renderAdminLogin, renderAdminPanel, renderAdminSetup } from './views/ad
 import { PUBLIC_DECKS } from '../data/seed-content.js';
 import { MASCOTS } from './mascots.js';
 import { FAVICONS } from './favicons.js';
+import { isSingleHanzi, loadStrokeData, hanziWriterScriptPath } from './strokes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -352,6 +353,47 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       if (req.method === 'GET' && pathname === '/llms.txt') {
         const stats = getPublicStats(db);
         sendText(res, 200, renderLlmsTxt(origin, stats, PUBLIC_DECKS), 'text/markdown; charset=utf-8');
+        return;
+      }
+
+      // Stroke-order data (self-hosted from hanzi-writer-data)
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/api/strokes/')) {
+        let char = '';
+        try {
+          char = decodeURIComponent(pathname.slice('/api/strokes/'.length)).replace(/\/$/, '');
+        } catch {
+          char = '';
+        }
+        if (!isSingleHanzi(char)) {
+          sendJson(res, 400, { error: 'Нужен один китайский иероглиф' });
+          return;
+        }
+        const data = loadStrokeData(char);
+        if (!data) {
+          sendJson(res, 404, { error: 'Для этого иероглифа нет данных о чертах' });
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=2592000, immutable',
+        });
+        res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ char, count: data.strokes.length, strokes: data.strokes, medians: data.medians }));
+        return;
+      }
+
+      // Self-hosted Hanzi Writer (used only for the «Обвести» tracing mode)
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/vendor/hanzi-writer.min.js') {
+        const file = hanziWriterScriptPath();
+        if (!fs.existsSync(file)) {
+          sendText(res, 404, 'Not found');
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'public, max-age=604800',
+        });
+        if (req.method === 'HEAD') res.end();
+        else fs.createReadStream(file).pipe(res);
         return;
       }
 
