@@ -56,6 +56,8 @@ import {
 import { renderAdminLogin, renderAdminPanel, renderAdminSetup } from './views/admin.js';
 import { PUBLIC_DECKS } from '../data/seed-content.js';
 import { MASCOTS } from './mascots.js';
+import { MARATHON_ART } from './marathon-art.js';
+import { renderMarathonPage } from './views/marathon.js';
 import { FAVICONS } from './favicons.js';
 import { isSingleHanzi, loadStrokeData, hanziWriterScriptPath } from './strokes.js';
 
@@ -329,6 +331,11 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         if (MASCOTS[pathname]) {
           res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
           res.end(Buffer.from(MASCOTS[pathname], 'base64'));
+          return;
+        }
+        if (MARATHON_ART[pathname]) {
+          res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=86400' });
+          res.end(Buffer.from(MARATHON_ART[pathname], 'base64'));
           return;
         }
         sendText(res, 404, 'Not found');
@@ -750,6 +757,32 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
           .all(word.hsk, word.id)
           .map(hydrateWord);
         sendHtml(res, 200, renderWordPage({ origin, word, related }));
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/shared/marathon.js') {
+        const sharedFile = path.resolve(__dirname, '../shared/marathon.js');
+        if (fs.existsSync(sharedFile)) {
+          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+          fs.createReadStream(sharedFile).pipe(res);
+          return;
+        }
+      }
+
+      if (req.method === 'GET' && (pathname === '/marathon' || pathname === '/marathon/')) {
+        recordPageview(db, '/marathon/');
+        const rawLvl = Number(url.searchParams.get('level'));
+        const challengeLevel = Number.isInteger(rawLvl) && rawLvl >= 1 && rawLvl <= 10 ? rawLvl : null;
+        const rawScore = Number(url.searchParams.get('score'));
+        const rawTotal = Number(url.searchParams.get('total'));
+        const { words } = getPublishedWords(db, { limit: 10000 });
+        sendHtml(res, 200, renderMarathonPage({
+          origin,
+          words,
+          challengeLevel,
+          challengeScore: Number.isFinite(rawScore) && rawScore > 0 ? Math.round(rawScore) : null,
+          challengeTotal: Number.isFinite(rawTotal) && rawTotal > 0 ? Math.round(rawTotal) : null,
+        }));
         return;
       }
 

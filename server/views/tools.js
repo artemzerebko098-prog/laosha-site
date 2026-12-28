@@ -40,6 +40,13 @@ export function renderToolsHub({ origin }) {
           <span class="tool-link">Открыть конвертер →</span>
         </a>
 
+        <a class="tool-card tool-card-lg" href="/marathon/">
+          <div class="tool-icon">⚔️</div>
+          <h2>Марафон китайского воина</h2>
+          <p>10 уровней на время по словарю HSK 1–2: прокачай Лаошу от новичка до легендарного воина и поделись результатом с друзьями.</p>
+          <span class="tool-link">Начать марафон →</span>
+        </a>
+
         <a class="tool-card tool-card-lg" href="/tools/level-test/">
           <div class="tool-icon">HSK</div>
           <h2>Экспресс-тест уровня</h2>

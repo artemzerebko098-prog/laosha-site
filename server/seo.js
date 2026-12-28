@@ -51,6 +51,7 @@ export function renderSitemapXml(origin, words, articles, decks = PUBLIC_DECKS) 
   const urls = [
     { loc: `${origin}/`, lastmod: today, priority: '1.0' },
     { loc: `${origin}/dictionary/`, lastmod: today, priority: '0.9' },
+    { loc: `${origin}/marathon/`, lastmod: today, priority: '0.9' },
     { loc: `${origin}/tools/`, lastmod: today, priority: '0.9' },
     { loc: `${origin}/tools/worksheets/`, lastmod: today, priority: '0.9' },
     { loc: `${origin}/tools/pinyin/`, lastmod: today, priority: '0.9' },

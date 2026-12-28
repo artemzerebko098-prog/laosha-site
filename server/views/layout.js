@@ -60,6 +60,7 @@ export function renderMarkdownLite(md) {
 }
 
 const yandexHead = `<meta name="yandex-verification" content="c9902b616c3292c5" />
+<meta name="yandex-verification" content="1c734cebc350c04d" />
 <!-- Yandex.Metrika counter -->
 <script type="text/javascript">
     (function(m,e,t,r,i,k,a){
@@ -79,15 +80,18 @@ export function renderLayout({
   description = 'Лаоша — словарь китайского HSK 1–2, генератор прописей PDF, конвертер пиньиня, тест уровня и тренажёр.',
   activeNav = '',
   canonical = '',
+  ogImage = '',
   noindex = false,
   jsonLd = null,
   body = '',
   scripts = [],
+  moduleScripts = [],
   isAdmin = false,
 }) {
   const navItems = [
     { key: 'hsk', href: '/hsk/', label: 'Обучение' },
     { key: 'dictionary', href: '/dictionary/', label: 'Словарь' },
+    { key: 'marathon', href: '/marathon/', label: 'Марафон' },
     { key: 'tools', href: '/tools/', label: 'Инструменты' },
     { key: 'decks', href: '/decks/', label: 'Наборы' },
     { key: 'journal', href: '/journal/', label: 'Журнал' },
@@ -115,6 +119,9 @@ export function renderLayout({
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="ru_RU" />
   ${canonical ? `<meta property="og:url" content="${esc(canonical)}" />` : ''}
+  ${ogImage ? `<meta property="og:image" content="${esc(ogImage)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="${esc(ogImage)}" />` : ''}
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
@@ -174,6 +181,7 @@ export function renderLayout({
           <li><a href="/dictionary/">Словарь HSK 1–2</a></li>
           <li><a href="/tools/worksheets/">Генератор прописей PDF</a></li>
           <li><a href="/tools/pinyin/">Конвертер пиньиня</a></li>
+          <li><a href="/marathon/">Марафон китайского воина</a></li>
           <li><a href="/tools/level-test/">Экспресс-тест уровня</a></li>
         </ul>
       </div>
@@ -205,6 +213,7 @@ export function renderLayout({
 
   <script src="/js/site.js" defer></script>
   ${scripts.map((s) => `<script src="${esc(s)}" defer></script>`).join('\n  ')}
+  ${moduleScripts.map((s) => `<script type="module" src="${esc(s)}"></script>`).join('\n  ')}
 </body>
 </html>`;
 }

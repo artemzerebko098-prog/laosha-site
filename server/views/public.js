@@ -245,6 +245,16 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
             <span class="tool-link">Пройти тест →</span>
           </a>
         </div>
+
+        <a class="marathon-home-promo" href="/marathon/">
+          <img class="marathon-home-img" src="/img/warrior-10.webp" alt="Лаоша — легендарный воин" width="112" height="112" />
+          <div class="marathon-home-body">
+            <span class="marathon-home-badge">Новая игра · 10 уровней</span>
+            <h3>Марафон китайского воина</h3>
+            <p>Проверь словарный запас на время и прокачай Лаошу от чахлого новичка до легендарного воина в доспехах. Результатом можно делиться с друзьями!</p>
+          </div>
+          <span class="btn btn-primary">Играть →</span>
+        </a>
       </div>
     </section>
 
