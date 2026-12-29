@@ -2412,3 +2412,26 @@ a.py-token:hover {
   .ms-options { grid-template-columns: 1fr; }
   .marathon-challenge-banner, .marathon-home-promo, .marathon-cta-box { flex-direction: column; text-align: center; }
 }
+
+.reading-body { max-width: 46rem; }
+.reading-body p { white-space: pre-line; }
+.reading-body .prose p { font-size: clamp(1.25rem, 4vw, 1.75rem); line-height: 2; }
+.read-token { color:inherit; padding:0; font:inherit; background:none; border:0; cursor:pointer; text-decoration:underline dotted var(--coral); text-underline-offset:.22em; }
+.read-token:hover, .read-token:focus-visible { color:var(--coral); }
+#word-dialog { margin:auto; border:0; border-radius:1rem; padding:1.5rem; max-width:min(92vw,30rem); }
+#word-dialog::backdrop { background:rgba(10,20,30,.45); }
+#practice, #read-quiz, #read-saved { margin:1.5rem 0; }
+#practice summary,.reading-body summary { cursor:pointer; }
+#practice .tool-actions { flex-wrap:wrap; margin:.75rem 0; }
+#practice .btn { white-space:normal; height:auto; }
+#read-saved .read-token { font-size:1.35rem; }
+#practice a { text-decoration:underline; }
+@media print {
+  .ws-rows { gap:2mm !important; }
+  .ws-row { display:grid; grid-template-columns:36mm 1fr; gap:2mm; align-items:center; }
+  .ws-row-head { flex-direction:column; align-items:flex-start; font-size:9pt; gap:0; line-height:1.15; }
+  .ws-cells { grid-column:2; }
+}
+#ws-choices label, #py-choices label { display:block; margin:.6rem 0; }
+#ws-choices select, #py-choices select { max-width:100%; font:inherit; padding:.35rem; }
+#ws-choices, #py-choices { overflow-wrap:anywhere; }

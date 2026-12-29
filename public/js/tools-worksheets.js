@@ -78,6 +78,7 @@
     } catch {}
   };
 
+  const read = window.laoshaReader(document.getElementById('ws-choices'), render);
   async function render() {
     const token = ++renderToken;
     const raw = input.value.trim();
@@ -86,48 +87,43 @@
     const showPy = pinyinCheck.checked;
     const showRu = ruCheck.checked;
 
-    const hanziChars = [...raw].filter((ch) => /\p{Script=Han}/u.test(ch));
-    if (!hanziChars.length) {
-      if (sheetsContainer && firstSheet) {
-        sheetsContainer.innerHTML = '';
-        sheetsContainer.appendChild(firstSheet);
-      }
-      rowsEl.innerHTML = '<p class="muted">Введи хотя бы один китайский иероглиф выше.</p>';
+    printBtn.disabled = true;
+    statusEl.textContent = 'Обновляем листы…';
+    let data;
+    let failed = false;
+    try { data = await read(raw); } catch { failed = true; }
+    if (token !== renderToken) return;
+    const tokens = (data?.tokens || []).filter(t=>t.hanzi);
+    if (!tokens.length) {
+      sheetsContainer.querySelectorAll('[data-extra-sheet]').forEach(el=>el.remove());
+      rowsEl.textContent = failed ? 'Не удалось загрузить слова. Проверь соединение и повтори ввод.' :
+        raw ? 'Проверь список слов выше.' : 'Добавь слова для прописи.';
+      previewToken++;
       if (previewEl) previewEl.hidden = true;
-      if (statusEl) statusEl.textContent = '0 знаков · 0 листов А4';
+      statusEl.textContent = 'Нет готовых листов';
       return;
     }
-
-    if (statusEl) statusEl.textContent = 'Обновляем листы…';
-    let tokens = [];
-    try {
-      const res = await fetch('/api/public/pinyin?text=' + encodeURIComponent(raw));
-      const data = await res.json();
-      tokens = (data.tokens || []).filter((t) => t.type === 'word' || t.type === 'unknown');
-    } catch {
-      tokens = hanziChars.map((ch) => ({ hanzi: ch, pinyin: '', ru: '' }));
-    }
-    if (token !== renderToken) return;
-
-    const rowEntries = [];
+    const pages = [[]];
     for (const tok of tokens) {
-      const chars = [...tok.hanzi].filter((ch) => /\p{Script=Han}/u.test(ch));
-      const pyParts = String(tok.pinyin || '').split(/\s+/).filter(Boolean);
-      chars.forEach((ch, idx) => {
-        rowEntries.push({
-          char: ch,
-          py: pyParts.length === chars.length ? pyParts[idx] : (idx === 0 ? tok.pinyin : ''),
-          ru: idx === 0 ? tok.ru : '',
-        });
-      });
+      const chars = [...tok.hanzi];
+      let page = pages.at(-1);
+      if (page.length && page.length + chars.length > ROWS_PER_PAGE) {
+        page = [];
+        pages.push(page);
+      }
+      const parts = tok.pinyin.split(/\s+/);
+      const erhua = tok.hanzi.endsWith('儿') && parts.length < chars.length;
+      for (const [idx, char] of chars.entries()) {
+        if (page.length === ROWS_PER_PAGE) {
+          page = [];
+          pages.push(page);
+        }
+        page.push({char, py: erhua ? (idx ? '' : tok.pinyin.replace(/\s/g,'')) : parts[idx] || '',
+          ru: idx === 0 ? tok.ru : ''});
+      }
     }
-
-    // Automatic multi-page A4 pagination — never silently drop characters!
-    const pages = [];
-    for (let i = 0; i < rowEntries.length; i += ROWS_PER_PAGE) {
-      pages.push(rowEntries.slice(i, i + ROWS_PER_PAGE));
-    }
-
+    const rowEntries = pages.flat();
+    printBtn.disabled = false;
     const renderOpts = { gridType, traceCount, showPy, showRu };
 
     if (sheetsContainer && firstSheet) {
@@ -167,6 +163,7 @@
         ' · ' +
         totalPages + ' ' + pluralRu(totalPages, 'лист', 'листа', 'листов') + ' А4 · Готово к печати';
     }
+    if (showRu && tokens.some(t=>!t.ru)) statusEl.textContent += ' · Для части знаков нет перевода';
     renderStrokePreview(rowEntries);
   }
 
@@ -228,6 +225,8 @@
   }
 
   function schedule() {
+    renderToken++;
+    printBtn.disabled = true;
     clearTimeout(timer);
     timer = setTimeout(render, 150);
   }

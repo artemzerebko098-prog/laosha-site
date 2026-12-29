@@ -172,7 +172,7 @@
         }
 
         if (/^https?:\/\/(t\.me\/laosha_cn|max\.ru\/channel_Laosha_cn)/i.test(href)) {
-          laoshaGoal('outbound_channel_click', { channel: /t\.me/i.test(href) ? 'telegram' : 'max' });
+          laoshaGoal('outbound_channel_click', { channel: /t\.me/i.test(href) ? 'telegram' : 'max', placement: a.dataset?.placement || 'other' });
         }
       });
     }, true);

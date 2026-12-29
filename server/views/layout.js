@@ -200,6 +200,7 @@ export function renderLayout({
           <li><a href="/decks/">Тематические наборы</a></li>
           <li><a href="/decks/first-trip-china/">Первая поездка в Китай</a></li>
           <li><a href="/decks/chinese-cafe/">В китайском кафе</a></li>
+          <li><a href="/reading/">Чтение HSK 1–2</a></li>
           <li><a href="/journal/">Журнал Лаоши</a></li>
         </ul>
       </div>
@@ -208,6 +209,7 @@ export function renderLayout({
         <ul class="footer-links">
           <li><a href="/go/web?from=footer" target="_blank" rel="noopener">Открыть в браузере</a></li>
           <li><a href="/go/telegram?from=footer" target="_blank" rel="noopener">Telegram Mini App</a></li>
+          <li><a href="https://max.ru/channel_Laosha_cn" data-placement="footer" target="_blank" rel="noopener">Канал в MAX</a></li>
           <li><a href="/go/max?from=footer" target="_blank" rel="noopener">MAX Mini App</a></li>
         </ul>
       </div>

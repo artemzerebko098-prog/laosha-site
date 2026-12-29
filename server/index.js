@@ -1,3 +1,7 @@
+import { readings } from '../data/readings.js';
+import { reader, readingPage } from './views/reading.js';
+import { lexicon, resolveList } from './recognition.js';
+import { toneOfSyllable } from '../shared/pinyin.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -153,19 +157,12 @@ function buildDeepLinkUrl(channel, baseUrl, searchParams) {
   return u.toString();
 }
 
-export function segmentChineseText(db, text) {
+export function segmentChineseText(db, text, dictionary) {
   const cleanText = String(text || '').slice(0, 600);
   if (!cleanText.trim()) return { tokens: [], plain: '' };
 
-  const words = db.prepare('SELECT hanzi, pinyin, ru, slug, hsk FROM words WHERE published = 1').all();
-  const byHanzi = new Map();
-  let maxLen = 1;
-  for (const w of words) {
-    if (!byHanzi.has(w.hanzi)) byHanzi.set(w.hanzi, w);
-    const len = [...w.hanzi].length;
-    if (len > maxLen) maxLen = len;
-  }
-
+  const byHanzi = dictionary || lexicon(db);
+  const maxLen = Math.max(1, ...Array.from(byHanzi.keys(), k=>[...k].length));
   // Full context-aware pinyin-pro analysis across the entire string (resolves polyphones like 银行, 重庆, 音乐, 睡觉)
   const pyAll = pinyinPro(cleanText, { type: 'all', nonZh: 'spaced' });
   const chars = [...cleanText];
@@ -217,6 +214,11 @@ export function segmentChineseText(db, text) {
     let hasUnknown = false;
 
     for (let k = 0; k < spanLen; k += 1) {
+      const reading = matched && !matched.slug ? matched.pinyin.split(' ') : [];
+      if (reading.length === spanLen) {
+        syls.push({ py: reading[k], tone: toneOfSyllable(reading[k]) });
+        continue;
+      }
       const m = useMeta ? charMeta[i + k] : null;
       if (m && m.py) {
         syls.push({ py: m.py, tone: m.tone });
@@ -231,7 +233,10 @@ export function segmentChineseText(db, text) {
       }
     }
 
-    const pyJoined = syls.map((s) => s.py).join(' ');
+    const pyJoined = matched?.pinyin?.endsWith('r') && hanziSlice.endsWith('儿') ? matched.pinyin : syls.map((s) => s.py).join(' ');
+    if (hanziSlice.endsWith('儿') && pyJoined.endsWith('r') && !pyJoined.includes(' ')) {
+      syls.splice(0,syls.length,{py:pyJoined,tone:toneOfSyllable(pyJoined)});
+    }
     const tones = syls.map((s) => s.tone);
 
     if (hasUnknown && !matched) {
@@ -454,6 +459,11 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         }
         sendJson(res, 200, word);
         return;
+      }
+      if (req.method === 'GET' && pathname === '/api/public/recognize') {
+        const text = url.searchParams.get('text') || '';
+        if (text.length > 600) return sendJson(res, 400, {error:'До 600 символов за один раз'});
+        return sendJson(res, 200, {groups:resolveList(db,text)});
       }
       if (req.method === 'GET' && pathname === '/api/public/pinyin') {
         const text = url.searchParams.get('text') || '';
@@ -870,6 +880,16 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         return;
       }
 
+      const reading = /^\/reading(?:\/([a-z-]+))?\/?$/.exec(pathname);
+      if (req.method === 'GET' && reading) {
+        const story = readings.find(r=>r.slug===reading[1]);
+        if (reading[1] && !story) return sendText(res,404,'Текст не найден');
+        const dict = lexicon(db);
+        const widget = story && reader(story.text, s=>segmentChineseText(db,s,dict),story.questions);
+        recordPageview(db, pathname);
+        return sendHtml(res,200,readingPage(origin,story,widget));
+      }
+
       if (req.method === 'GET' && (pathname === '/journal' || pathname === '/journal/')) {
         recordPageview(db, '/journal/');
         const articles = getArticles(db, { onlyPublished: true });
@@ -886,7 +906,9 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         }
         recordPageview(db, `/journal/${article.slug}`);
         const otherArticles = getArticles(db, { onlyPublished: true }).filter((a) => a.slug !== article.slug);
-        sendHtml(res, 200, renderArticlePage({ origin, article, otherArticles }));
+        const dict = lexicon(db);
+        const widget = reader(article.body, s=>segmentChineseText(db,s,dict));
+        sendHtml(res, 200, renderArticlePage({ origin, article, otherArticles, widget }));
         return;
       }
 

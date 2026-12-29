@@ -80,8 +80,10 @@ export function renderWorksheetsTool({ origin, initialWords = '你好 谢谢 茶
       <div class="container">
         <div class="tool-panel no-print" data-worksheets-app>
           <div class="field">
-            <label for="ws-input">Иероглифы для прописи (авторазбиение по 12 знаков на лист А4)</label>
-            <input id="ws-input" type="text" value="${esc(initialWords)}" placeholder="Например: 你好 谢谢 茶 水" />
+            <label for="ws-input">Слова для прописи · до 12 знаков на лист А4</label>
+            <textarea id="ws-input" rows="2" placeholder="чай, ni3 hao3, 谢谢">${esc(initialWords)}</textarea>
+            <small>Русский, пиньинь или иероглифы. Разделяй слова запятыми или пиши с новой строки. До 600 символов.</small>
+            <div id="ws-choices" aria-live="polite"></div>
           </div>
           <div class="preset-row">
             <span class="muted">Быстрые наборы:</span>
@@ -165,7 +167,7 @@ export function renderWorksheetsTool({ origin, initialWords = '你好 谢谢 茶
       path: '/tools/worksheets/',
     }),
     body,
-    scripts: ['/js/tools-worksheets.js'],
+    scripts: ['/js/recognition.js','/js/tools-worksheets.js?v=2'],
   });
 }
 
@@ -184,8 +186,10 @@ export function renderPinyinTool({ origin, initialText = '' }) {
       <div class="container">
         <div class="tool-panel" data-pinyin-app>
           <div class="field">
-            <label for="py-input">Китайский текст</label>
+            <label for="py-input">Китайский текст или список слов</label>
             <textarea id="py-input" rows="3" placeholder="Вставь иероглифы, например: 你好！我去银行和重庆听音乐。">${esc(defaultText)}</textarea>
+            <small>Для русского и пиньиня используй список слов через запятую. Предложения разбираем на китайском.</small>
+            <div id="py-choices" aria-live="polite"></div>
           </div>
           <div class="preset-row">
             <span class="muted">Примеры:</span>
@@ -239,7 +243,7 @@ export function renderPinyinTool({ origin, initialText = '' }) {
       path: '/tools/pinyin/',
     }),
     body,
-    scripts: ['/js/tools-pinyin.js'],
+    scripts: ['/js/recognition.js','/js/tools-pinyin.js?v=2'],
   });
 }
 

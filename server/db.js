@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { dictionary as SEED_DICTIONARY } from '../data/seed-dictionary.js';
 import { DEFAULT_SETTINGS, DEFAULT_DAILY_HANZI, STARTER_ARTICLES } from '../data/seed-content.js';
+import { toneKey } from './recognition.js';
 import { plainPinyin, syllablesOf } from '../shared/pinyin.js';
 
 export function createDb(dbPath) {
@@ -337,7 +338,7 @@ export function searchWordsList(words, query, limit = 24) {
         isFallback = true;
       }
     } else if (plainQ) {
-      if (w.plain === plainQ) score = 1100;
+      if (w.plain === plainQ) score = /[1-5\u0300\u0301\u0304\u030c]/.test(needle.normalize('NFD')) && toneKey(w.pinyin) === toneKey(needle) ? 1300 : 1100;
       else if (w.plain.startsWith(plainQ)) score = 800;
       else if (w.syllables.includes(plainQ)) score = 700;
       else if (plainQ.length >= 2 && w.plain.includes(plainQ)) score = 450;
@@ -526,7 +527,8 @@ export function getPublicStats(db) {
   const hsk1 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 1').get().c;
   const hsk2 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 2').get().c;
   const articles = db.prepare('SELECT COUNT(*) AS c FROM articles WHERE published = 1').get().c;
-  return { words, hsk1, hsk2, articles, tools: 3, decks: 4 };
+  const hsk3 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 3').get().c;
+  return { words, hsk1, hsk2, hsk3, articles, tools: 3, decks: 4 };
 }
 
 export function getAdminDashboard(db) {
