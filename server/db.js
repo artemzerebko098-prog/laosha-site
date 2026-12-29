@@ -11,6 +11,8 @@ export function createDb(dbPath) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec('PRAGMA busy_timeout = 3000;');
   db.exec('PRAGMA foreign_keys = ON;');
 
   db.exec(`
@@ -482,8 +484,37 @@ export function upsertArticle(db, data) {
   }
 }
 
+const pendingPageviews = [];
+let pageviewFlushScheduled = false;
+
+function flushPageviews(db) {
+  pageviewFlushScheduled = false;
+  if (!pendingPageviews.length) return;
+  const batch = pendingPageviews.splice(0, pendingPageviews.length);
+  try {
+    const insert = db.prepare('INSERT INTO pageviews (path, created_at) VALUES (?, ?)');
+    db.exec('BEGIN');
+    try {
+      for (const [path, at] of batch) insert.run(path, at);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  } catch (err) {
+    console.error('pageview flush failed:', err);
+  }
+}
+
 export function recordPageview(db, pathname) {
-  db.prepare('INSERT INTO pageviews (path, created_at) VALUES (?, ?)').run(pathname.slice(0, 200), nowIso());
+  // Queue the write and flush after the response is sent, so a slow disk
+  // on the stats insert cannot delay the page itself.
+  pendingPageviews.push([String(pathname).slice(0, 200), nowIso()]);
+  if (pendingPageviews.length > 500) pendingPageviews.splice(0, pendingPageviews.length - 500);
+  if (!pageviewFlushScheduled) {
+    pageviewFlushScheduled = true;
+    setImmediate(() => flushPageviews(db));
+  }
 }
 
 export function recordAppClick(db, channel, sourcePath = '/') {

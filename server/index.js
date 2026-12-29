@@ -291,9 +291,25 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
+    const startedAt = Date.now();
     try {
       const url = new URL(req.url || '/', 'http://localhost');
       const pathname = url.pathname;
+
+      // Liveness: no DB, no disk, no rendering. Used by monitoring and the watchdog.
+      if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/healthz' || pathname === '/healthz/')) {
+        res.writeHead(200, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(req.method === 'HEAD' ? undefined : 'ok');
+        return;
+      }
+
+      res.on('finish', () => {
+        const ms = Date.now() - startedAt;
+        if (ms >= 2000) console.warn(`slow ${req.method} ${pathname} ${res.statusCode} ${ms}ms`);
+      });
       const origin = getOrigin(req);
       const isSecure = (req.headers['x-forwarded-proto'] || '').includes('https');
 
@@ -887,8 +903,57 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const port = Number(process.env.PORT) || 3080;
-  const { server } = createAppServer();
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`Laosha Site listening on http://0.0.0.0:${port}`);
+  process.on('unhandledRejection', (reason) => {
+    console.error('unhandledRejection:', reason);
   });
+  process.on('uncaughtException', (err) => {
+    console.error('uncaughtException:', err);
+    // State may be inconsistent: exit so the platform restarts a clean process.
+    process.exit(1);
+  });
+
+  const bootStarted = Date.now();
+  const { server } = createAppServer();
+  // Drop clients that stall while sending headers/body, so sockets cannot pile up.
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 30_000;
+  server.keepAliveTimeout = 5_000;
+  server.timeout = 30_000;
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`Laosha Site listening on http://0.0.0.0:${port} (boot ${Date.now() - bootStarted}ms)`);
+  });
+
+  // Event-loop watchdog. A worker thread stays alive even if the main thread is
+  // blocked by synchronous work or stalled disk I/O. If the main loop stops
+  // beating for WATCHDOG_STALL_MS, exit so Amvera restarts the container.
+  try {
+    const { Worker } = await import('node:worker_threads');
+    const stallMs = Number(process.env.WATCHDOG_STALL_MS) || 45_000;
+    const sab = new SharedArrayBuffer(8);
+    const beat = new BigInt64Array(sab);
+    Atomics.store(beat, 0, BigInt(Date.now()));
+    const timer = setInterval(() => {
+      Atomics.store(beat, 0, BigInt(Date.now()));
+    }, 1000);
+    timer.unref();
+    const worker = new Worker(
+      `
+      const { workerData } = require('node:worker_threads');
+      const beat = new BigInt64Array(workerData.sab);
+      setInterval(() => {
+        const last = Number(Atomics.load(beat, 0));
+        const lag = Date.now() - last;
+        if (lag > workerData.stallMs) {
+          console.error('watchdog: event loop blocked for ' + lag + 'ms, exiting for restart');
+          // process.exit() inside a worker only stops the worker, so kill the whole process.
+          process.kill(process.pid, 'SIGKILL');
+        }
+      }, 2000);
+      `,
+      { eval: true, workerData: { sab, stallMs } },
+    );
+    worker.unref();
+  } catch (err) {
+    console.error('watchdog failed to start:', err);
+  }
 }
