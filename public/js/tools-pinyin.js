@@ -10,6 +10,26 @@
 
   let lastPlain = '';
   let timer = null;
+  let goalTimer = null;
+  let lastGoalText = '';
+  const goal = (name, params) => {
+    try {
+      if (typeof window.laoshaGoal === 'function') window.laoshaGoal(name, params);
+    } catch {}
+  };
+
+  // One pinyin_convert goal per distinct text, after the user pauses typing.
+  function scheduleConvertGoal() {
+    clearTimeout(goalTimer);
+    goalTimer = setTimeout(() => {
+      const text = input.value.trim();
+      if (!text || text === lastGoalText) return;
+      lastGoalText = text;
+      const n = [...text].length;
+      const bucket = n <= 5 ? '1-5' : n <= 20 ? '6-20' : n <= 50 ? '21-50' : '51+';
+      goal('pinyin_convert', { length: bucket });
+    }, 1500);
+  }
 
   function escHtml(s) {
     return String(s ?? '')
@@ -93,13 +113,17 @@
     timer = setTimeout(convert, 160);
   }
 
-  input.addEventListener('input', schedule);
+  input.addEventListener('input', () => {
+    schedule();
+    scheduleConvertGoal();
+  });
   colorsCheck.addEventListener('change', convert);
 
   document.querySelectorAll('[data-py-sample]').forEach((btn) => {
     btn.addEventListener('click', () => {
       input.value = btn.getAttribute('data-py-sample');
       convert();
+      scheduleConvertGoal();
     });
   });
 
@@ -121,6 +145,7 @@
     const qText = params.get('text') || params.get('q');
     if (qText && qText.trim()) input.value = qText.trim();
   } catch {}
+  if (input.value.trim() && /[?&](text|q)=/.test(window.location.search)) scheduleConvertGoal();
 
   convert();
 })();

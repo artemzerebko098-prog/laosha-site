@@ -18,6 +18,12 @@
 
   let idx = 0;
   let score = 0;
+  let started = false;
+  const goal = (name, params) => {
+    try {
+      if (typeof window.laoshaGoal === 'function') window.laoshaGoal(name, params);
+    } catch {}
+  };
 
   function renderQuestion() {
     const q = QUESTIONS[idx];
@@ -40,6 +46,10 @@
       btn.addEventListener('click', () => {
         if (answered) return;
         answered = true;
+        if (!started) {
+          started = true;
+          goal('level_test_start');
+        }
         const chosen = Number(btn.getAttribute('data-ans'));
         if (chosen === q.correct) score += 1;
         stage.querySelectorAll('[data-ans]').forEach((b, i) => {
@@ -72,6 +82,9 @@
       level = 'Базовый HSK 1';
       advice = 'Хороший фундамент! Стоит подтянуть слова HSK 2 и регулярные повторения карточек.';
     }
+    started = false;
+    const levelId = score >= 7 ? 'hsk2' : score >= 4 ? 'hsk1' : 'starter';
+    goal('level_test_finish', { level: levelId, score });
     const shareText = 'Мой результат в тесте Лаоши: ' + score + ' из ' + QUESTIONS.length + ' (' + level + ').';
 
     stage.innerHTML =

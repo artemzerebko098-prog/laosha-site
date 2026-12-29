@@ -33,6 +33,12 @@
     '<line x1="6" y1="6" x2="1018" y2="1018" stroke="#EFECE4" stroke-width="7" stroke-dasharray="28 36" />' +
     '<line x1="1018" y1="6" x2="6" y2="1018" stroke="#EFECE4" stroke-width="7" stroke-dasharray="28 36" />';
 
+  const goal = (name, params) => {
+    try {
+      if (typeof window.laoshaGoal === 'function') window.laoshaGoal(name, params);
+    } catch {}
+  };
+
   const state = {
     idx: 0,
     shown: items[0].strokes.length,
@@ -261,6 +267,7 @@
   }
 
   playBtn.addEventListener('click', () => {
+    if (!state.playing) goal('stroke_animate', { char: current().char });
     if (state.playing) {
       stopPlay();
       return;
@@ -268,6 +275,7 @@
     play({ restart: state.tracing });
   });
   replayBtn.addEventListener('click', () => {
+    goal('stroke_animate', { char: current().char });
     stopPlay();
     play({ restart: true });
   });
@@ -275,7 +283,10 @@
   nextBtn.addEventListener('click', () => goTo(state.shown + 1));
   traceBtn.addEventListener('click', () => {
     if (state.tracing) exitTrace();
-    else enterTrace();
+    else {
+      goal('stroke_trace', { char: current().char });
+      enterTrace();
+    }
   });
   tabs.forEach((t) => t.addEventListener('click', () => selectChar(Number(t.getAttribute('data-stroke-tab')))));
   stepsEl.addEventListener('click', (e) => {

@@ -55,6 +55,25 @@ if (root && wordsEl) {
 
   let rafId = null;
   let feedbackTimer = null;
+  let wrongAnswers = 0;
+  let answersReported = false;
+
+  // Metrika goal; never throws and does nothing if analytics is unavailable.
+  function goal(name, params) {
+    try {
+      if (typeof window.laoshaGoal === 'function') window.laoshaGoal(name, params);
+    } catch {
+      /* analytics must never break the game */
+    }
+  }
+
+  function reportAnswers() {
+    if (answersReported) return;
+    answersReported = true;
+    const level = session.levelCfg.level;
+    if (session.correct > 0) goal('marathon_answer_correct', { level, count: session.correct });
+    if (wrongAnswers > 0) goal('marathon_answer_wrong', { level, count: wrongAnswers });
+  }
 
   function stopTimers() {
     if (rafId != null) {
@@ -89,6 +108,9 @@ if (root && wordsEl) {
     session.screen = 'playing';
     session.lockHint = '';
     session.shareNotice = '';
+    wrongAnswers = 0;
+    answersReported = false;
+    goal('marathon_start', { level: lvl.level });
     render();
   }
 
@@ -96,6 +118,8 @@ if (root && wordsEl) {
     const isLast = session.qIndex + 1 >= session.questions.length;
     if (session.lives <= 0) {
       session.screen = 'defeat';
+      reportAnswers();
+      goal('marathon_level_fail', { level: session.levelCfg.level, at: session.qIndex + 1 });
       session.progress = saveMarathonProgress(recordMarathonRun(session.progress, {
         level: session.levelCfg.level,
         cleared: false,
@@ -108,6 +132,8 @@ if (root && wordsEl) {
     }
     if (isLast) {
       session.screen = 'victory';
+      reportAnswers();
+      goal('marathon_level_win', { level: session.levelCfg.level, score: session.correct, total: session.questions.length });
       session.progress = saveMarathonProgress(recordMarathonRun(session.progress, {
         level: session.levelCfg.level,
         cleared: true,
@@ -143,6 +169,7 @@ if (root && wordsEl) {
       session.streak += 1;
       if (session.streak > session.bestStreak) session.bestStreak = session.streak;
     } else {
+      wrongAnswers += 1;
       session.lives = Math.max(0, session.lives - 1);
       session.streak = 0;
       session.missedWords.push(q.target);
@@ -460,11 +487,13 @@ if (root && wordsEl) {
     } else if (action === 'next-level') {
       startLevel(Math.min(10, session.levelCfg.level + 1));
     } else if (action === 'abort' || action === 'back-hub') {
+      if (session.screen === 'playing' && (session.correct > 0 || wrongAnswers > 0)) reportAnswers();
       stopTimers();
       session.screen = 'hub';
       session.shareNotice = '';
       render();
     } else if (action === 'share') {
+      goal('marathon_share', { level: Number(actBtn.dataset.shareLevel) || currentWarriorStage(session.progress) });
       const stage = Number(actBtn.dataset.shareLevel) || currentWarriorStage(session.progress);
       const lvl = getMarathonLevel(stage);
       const url = buildMarathonShareUrl({
@@ -536,6 +565,17 @@ if (root && wordsEl) {
       startLevel(1);
       root.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+  }
+
+  if (root.dataset.challengeLevel) {
+    const params = { level: Number(root.dataset.challengeLevel) };
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('score')) params.score = Number(qs.get('score'));
+    } catch {
+      /* ignore */
+    }
+    goal('marathon_challenge_open', params);
   }
 
   render();

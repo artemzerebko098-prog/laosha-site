@@ -72,6 +72,11 @@
 
   let timer = null;
   let renderToken = 0;
+  const goal = (name, params) => {
+    try {
+      if (typeof window.laoshaGoal === 'function') window.laoshaGoal(name, params);
+    } catch {}
+  };
 
   async function render() {
     const token = ++renderToken;
@@ -239,9 +244,19 @@
       input.value = val;
       clearTimeout(timer);
       render();
+      goal('worksheet_preset', { name: (btn.textContent || '').trim() || val });
     });
   });
 
-  if (printBtn) printBtn.addEventListener('click', () => window.print());
+  if (printBtn) {
+    printBtn.addEventListener('click', () => {
+      try {
+        const chars = document.querySelectorAll('#ws-sheets .ws-row').length;
+        const pages = chars ? document.querySelectorAll('#ws-sheets .worksheet-sheet').length : 0;
+        goal('worksheet_print', { chars, pages });
+      } catch {}
+      window.print();
+    });
+  }
   render();
 })();
