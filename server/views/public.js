@@ -103,7 +103,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           </div>
 
           <div class="hero-stats-inline">
-            <span><strong>${stats.words}</strong> ${pluralRu(stats.words, 'проверенное слово', 'проверенных слова', 'проверенных слов')} HSK 1–2</span>
+            <span><strong>${stats.words}</strong> ${pluralRu(stats.words, 'проверенное слово', 'проверенных слова', 'проверенных слов')} в словаре</span>
             <span class="dot-sep">·</span>
             <span><strong>38</strong> коротких уроков в приложении</span>
             <span class="dot-sep">·</span>
@@ -375,7 +375,10 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
             <div class="eyebrow">Журнал Лаоши</div>
             <h2>Короткие разборы без занудства</h2>
           </div>
-          <a class="section-link" href="/journal/">Все статьи →</a>
+          <div class="tool-actions">
+            <a class="section-link" href="/reading/">Чтение HSK 1–2 →</a>
+            <a class="section-link" href="/journal/">Все статьи →</a>
+          </div>
         </div>
         <div class="grid-3">
           ${articles
@@ -479,13 +482,14 @@ export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
       <div class="container">
         <div class="eyebrow">Открытая база слов</div>
         <h1>Словарь китайского языка</h1>
-        <p class="page-lead">Проверенные карточки HSK 1–2: тоны, разбор по иероглифам, озвучка и живые примеры.</p>
+        <p class="page-lead">Карточки слов по уровням HSK: тоны, разбор по иероглифам, озвучка и живые примеры.</p>
 
         <div class="filter-bar">
           <div class="filter-pills">
             <a class="pill${!hsk ? ' is-active' : ''}" href="/dictionary/">Все (${stats.words})</a>
             <a class="pill${hsk === 1 ? ' is-active' : ''}" href="/dictionary/?hsk=1">HSK 1 (${stats.hsk1})</a>
             <a class="pill${hsk === 2 ? ' is-active' : ''}" href="/dictionary/?hsk=2">HSK 2 (${stats.hsk2})</a>
+            ${stats.hsk3 ? `<a class="pill${hsk === 3 ? ' is-active' : ''}" href="/dictionary/?hsk=3">HSK 3 (${stats.hsk3})</a>` : ''}
           </div>
           <form class="inline-search" action="/dictionary/" method="GET">
             ${hsk ? `<input type="hidden" name="hsk" value="${hsk}" />` : ''}
@@ -956,6 +960,7 @@ export function renderJournalIndex({ origin, articles }) {
         <div class="eyebrow">Журнал Лаоши</div>
         <h1>Разборы, методика и живой китайский</h1>
         <p class="page-lead">Короткие и понятные статьи без учебниковой скуки: ловушки на слух, порядок черт и фразы из дорам.</p>
+        <a class="section-link" href="/reading/">Читать по-китайски · HSK 1–2 →</a>
       </div>
     </section>
 
@@ -987,7 +992,7 @@ export function renderJournalIndex({ origin, articles }) {
   });
 }
 
-export function renderArticlePage({ origin, article, otherArticles }) {
+export function renderArticlePage({ origin, article, otherArticles, widget = "" }) {
   const pack = article.slug.includes('tone')
     ? 'tones'
     : article.slug.includes('hanzi') || article.slug.includes('worksheet')
@@ -1013,6 +1018,7 @@ export function renderArticlePage({ origin, article, otherArticles }) {
           <div class="prose">
             ${renderMarkdownLite(article.body)}
           </div>
+          ${widget}
         </div>
 
         <aside class="word-sidebar">
@@ -1052,6 +1058,7 @@ export function renderArticlePage({ origin, article, otherArticles }) {
     description: article.excerpt,
     activeNav: 'journal',
     canonical: `${origin}/journal/${encodeURIComponent(article.slug)}`,
+    scripts: ["/js/reading.js"],
     jsonLd: articleJsonLd(origin, article),
     body,
   });

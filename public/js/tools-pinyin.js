@@ -39,18 +39,30 @@
       .replace(/"/g, '&quot;');
   }
 
+  let revision = 0, spoken = '';
+  const read = window.laoshaReader(document.getElementById('py-choices'), convert);
   async function convert() {
+    const current = ++revision;
+    lastPlain = spoken = plainEl.textContent = '';
+    if (warnEl) warnEl.hidden = true;
     const text = input.value.trim();
     if (!text) {
-      tokensEl.innerHTML = '<span class="muted">Введи китайский текст выше.</span>';
+      document.getElementById('py-choices').replaceChildren();
+      await read('');
+      tokensEl.innerHTML = '<span class="muted">Введи текст или список слов выше.</span>';
       plainEl.textContent = '';
       if (warnEl) warnEl.hidden = true;
       lastPlain = '';
       return;
     }
     try {
-      const res = await fetch('/api/public/pinyin?text=' + encodeURIComponent(text));
-      const data = await res.json();
+      const data = await read(text);
+      if (current !== revision) return;
+      if (!data) {
+        tokensEl.textContent = 'Проверь ввод или выбери значение слова выше.';
+        return;
+      }
+      spoken = data.chinese;
       const useColors = colorsCheck.checked;
       const plainParts = [];
       const unknownChars = [];
@@ -104,11 +116,13 @@
         }
       }
     } catch {
+      if (current !== revision) return;
       tokensEl.innerHTML = '<span class="muted">Не удалось разобрать текст.</span>';
     }
   }
 
   function schedule() {
+    revision++; lastPlain = spoken = '';
     clearTimeout(timer);
     timer = setTimeout(convert, 160);
   }
@@ -128,7 +142,7 @@
   });
 
   speakBtn.addEventListener('click', () => {
-    if (window.laoshaSpeak) window.laoshaSpeak(input.value.trim());
+    if (spoken && window.laoshaSpeak) window.laoshaSpeak(spoken);
   });
 
   copyBtn.addEventListener('click', async () => {

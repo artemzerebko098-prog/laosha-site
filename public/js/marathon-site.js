@@ -421,6 +421,7 @@ if (root && wordsEl) {
             <button class="btn btn-outline" type="button" data-ms-action="back-hub">К карте уровней</button>
           </div>
           ${session.shareNotice ? `<p class="ms-notice">${esc(session.shareNotice)}</p>` : ''}
+        <p class="muted"><a href="https://max.ru/channel_Laosha_cn" data-placement="marathon" target="_blank" rel="noopener">Еще один вопрос вечером? Квиз в MAX →</a></p>
         </div>`;
       return;
     }
@@ -450,6 +451,7 @@ if (root && wordsEl) {
           <button class="btn btn-outline" type="button" data-ms-action="back-hub">К карте уровней</button>
         </div>
         ${session.shareNotice ? `<p class="ms-notice">${esc(session.shareNotice)}</p>` : ''}
+        <p class="muted"><a href="https://max.ru/channel_Laosha_cn" data-placement="marathon" target="_blank" rel="noopener">Еще один вопрос вечером? Квиз в MAX →</a></p>
       </div>`;
   }
 

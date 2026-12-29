@@ -95,7 +95,7 @@
       '<a class="btn btn-primary" href="/go/web?startapp=quiz&level=' + encodeURIComponent(score >= 7 ? 'hsk2' : score >= 4 ? 'hsk1' : 'starter') + '&score=' + score + '&from=level-test" target="_blank" rel="noopener">Продолжить в тренажёре Лаоша</a>' +
       '<button type="button" class="btn btn-outline" id="lt-copy">Скопировать результат</button>' +
       '<button type="button" class="btn btn-outline" id="lt-restart">Пройти ещё раз</button>' +
-      '</div>';
+      '</div><p class="muted"><a href="https://max.ru/channel_Laosha_cn" data-placement="level-test" target="_blank" rel="noopener">Еще один вопрос вечером? Квиз в MAX →</a></p>';
 
     document.getElementById('lt-copy').addEventListener('click', async (e) => {
       try {
