@@ -138,29 +138,85 @@ export function normalizePublishAt(value) {
   return date.toISOString();
 }
 
-let publicCache = { stamp: '', words: null, articles: null, stats: null };
+const STAMP_RECHECK_MS = 1000;
+const dbCaches = new WeakMap();
 
-export function invalidatePublicCache() {
-  publicCache = { stamp: '', words: null, articles: null, stats: null };
+function emptyDbCache() {
+  return {
+    stamp: '',
+    bucket: -1,
+    checkedAt: 0,
+    words: null,
+    articles: null,
+    stats: null,
+    bySlug: null,
+    articlesBySlug: null,
+    settings: null,
+    daily: null,
+  };
 }
 
-function currentStamp(db) {
+function getDbCache(db) {
+  let cache = dbCaches.get(db);
+  if (!cache) {
+    cache = emptyDbCache();
+    dbCaches.set(db, cache);
+  }
+  return cache;
+}
+
+function scheduleBucket() {
+  return Math.floor(Date.now() / 30000);
+}
+
+function canReuseStamp(cache) {
+  return Boolean(
+    cache.stamp &&
+    cache.words &&
+    cache.bucket === scheduleBucket() &&
+    Date.now() - cache.checkedAt < STAMP_RECHECK_MS,
+  );
+}
+
+export function invalidatePublicCache(db) {
+  const cache = getDbCache(db);
+  cache.stamp = '';
+  cache.bucket = -1;
+  cache.checkedAt = 0;
+  cache.words = null;
+  cache.articles = null;
+  cache.stats = null;
+  cache.bySlug = null;
+  cache.articlesBySlug = null;
+}
+
+function readStamp(db) {
   const words = db.prepare('SELECT COUNT(*) AS c, MAX(updated_at) AS u FROM words').get();
   const articles = db.prepare('SELECT COUNT(*) AS c, MAX(updated_at) AS u FROM articles').get();
-  return `${words.c}:${words.u || ''}:${articles.c}:${articles.u || ''}:${Math.floor(Date.now() / 30000)}`;
+  return `${words.c}:${words.u || ''}:${articles.c}:${articles.u || ''}:${scheduleBucket()}`;
 }
 
 function loadPublicCache(db) {
-  const stamp = currentStamp(db);
-  if (publicCache.stamp === stamp && publicCache.words) return publicCache;
+  const cache = getDbCache(db);
+  if (canReuseStamp(cache)) return cache;
+  const stamp = readStamp(db);
+  if (cache.stamp === stamp && cache.words) {
+    cache.checkedAt = Date.now();
+    cache.bucket = scheduleBucket();
+    return cache;
+  }
   const now = nowIso();
-  publicCache = {
-    stamp,
-    words: db.prepare(`SELECT * FROM words WHERE ${LIVE_SQL} ORDER BY hsk ASC, id ASC`).all(now).map(hydrateWord),
-    articles: db.prepare(`SELECT * FROM articles WHERE ${LIVE_SQL} ORDER BY updated_at DESC, id DESC`).all(now),
-    stats: null,
-  };
-  return publicCache;
+  const words = db.prepare(`SELECT * FROM words WHERE ${LIVE_SQL} ORDER BY hsk ASC, id ASC`).all(now).map(hydrateWord);
+  const articles = db.prepare(`SELECT * FROM articles WHERE ${LIVE_SQL} ORDER BY updated_at DESC, id DESC`).all(now);
+  cache.stamp = stamp;
+  cache.bucket = scheduleBucket();
+  cache.checkedAt = Date.now();
+  cache.words = words;
+  cache.articles = articles;
+  cache.stats = null;
+  cache.bySlug = new Map(words.map((word) => [word.slug, word]));
+  cache.articlesBySlug = new Map(articles.map((article) => [article.slug, article]));
+  return cache;
 }
 
 function seedIfEmpty(db) {
@@ -261,10 +317,13 @@ export function hydrateWord(row) {
 }
 
 export function getSettings(db) {
+  const cache = getDbCache(db);
+  if (cache.settings) return { ...cache.settings };
   const rows = db.prepare('SELECT key, value FROM settings').all();
   const map = { ...DEFAULT_SETTINGS };
   for (const r of rows) map[r.key] = r.value;
-  return map;
+  cache.settings = map;
+  return { ...map };
 }
 
 export function updateSettings(db, entries) {
@@ -273,18 +332,24 @@ export function updateSettings(db, entries) {
     if (k === 'session_secret') continue;
     stmt.run(k, String(v ?? '').trim());
   }
+  getDbCache(db).settings = null;
 }
 
 export function getDailyHanzi(db) {
+  const cache = getDbCache(db);
+  if (cache.daily) return { ...cache.daily, options: [...cache.daily.options] };
   const row = db.prepare('SELECT * FROM daily_hanzi WHERE id = 1').get();
-  if (!row) return DEFAULT_DAILY_HANZI;
+  if (!row) {
+    cache.daily = { ...DEFAULT_DAILY_HANZI, options: [...DEFAULT_DAILY_HANZI.options] };
+    return { ...cache.daily, options: [...cache.daily.options] };
+  }
   let options = [];
   try {
     options = JSON.parse(row.options_json);
   } catch {
     options = DEFAULT_DAILY_HANZI.options;
   }
-  return {
+  cache.daily = {
     hanzi: row.hanzi,
     pinyin: row.pinyin,
     question: row.question,
@@ -293,6 +358,7 @@ export function getDailyHanzi(db) {
     explanation: row.explanation,
     updated_at: row.updated_at,
   };
+  return { ...cache.daily, options: [...cache.daily.options] };
 }
 
 export function updateDailyHanzi(db, data) {
@@ -309,6 +375,7 @@ export function updateDailyHanzi(db, data) {
     String(data.explanation || '').trim(),
     nowIso(),
   );
+  getDbCache(db).daily = null;
 }
 
 export function getPublishedWords(db, { hsk = null, q = '', limit = 500, offset = 0 } = {}) {
@@ -446,7 +513,7 @@ export function getWordBySlug(db, slug, { includeUnpublished = false } = {}) {
   if (includeUnpublished) {
     return hydrateWord(db.prepare('SELECT * FROM words WHERE slug = ?').get(slug));
   }
-  const cached = loadPublicCache(db).words.find((w) => w.slug === slug);
+  const cached = loadPublicCache(db).bySlug.get(slug);
   if (cached) return cached;
   return hydrateWord(db.prepare(`SELECT * FROM words WHERE slug = ? AND ${LIVE_SQL}`).get(slug, nowIso()));
 }
@@ -489,7 +556,7 @@ export function upsertWord(db, data) {
           examples_json = ?, notes = ?, verified = ?, published = ?, publish_at = ?, updated_at = ?
       WHERE id = ?
     `).run(slug, hanzi, pinyin, plain, ru, hsk, pos, JSON.stringify(examples), notes, verified, published, publishAt, now, id);
-    invalidatePublicCache();
+    invalidatePublicCache(db);
     return hydrateWord(db.prepare('SELECT * FROM words WHERE id = ?').get(id));
   } else {
     const slug = makeUniqueSlug(db, data.slug || pinyin);
@@ -497,7 +564,7 @@ export function upsertWord(db, data) {
       INSERT INTO words (slug, hanzi, pinyin, plain_pinyin, ru, hsk, pos, examples_json, notes, verified, published, publish_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(slug, hanzi, pinyin, plain, ru, hsk, pos, JSON.stringify(examples), notes, verified, published, publishAt, now);
-    invalidatePublicCache();
+    invalidatePublicCache(db);
     return hydrateWord(db.prepare('SELECT * FROM words WHERE id = ?').get(res.lastInsertRowid));
   }
 }
@@ -510,7 +577,7 @@ export function getArticles(db, { onlyPublished = true } = {}) {
 
 export function getArticleBySlug(db, slug, { includeUnpublished = false } = {}) {
   if (includeUnpublished) return db.prepare('SELECT * FROM articles WHERE slug = ?').get(slug);
-  return loadPublicCache(db).articles.find((a) => a.slug === slug) || null;
+  return loadPublicCache(db).articlesBySlug.get(slug) || null;
 }
 
 export function upsertArticle(db, data) {
@@ -534,14 +601,14 @@ export function upsertArticle(db, data) {
       SET slug = ?, title = ?, excerpt = ?, body = ?, tag = ?, read_minutes = ?, verified = ?, published = ?, publish_at = ?, updated_at = ?
       WHERE id = ?
     `).run(rawSlug, title, excerpt, body, tag, read_minutes, verified, published, publishAt, now, id);
-    invalidatePublicCache();
+    invalidatePublicCache(db);
     return db.prepare('SELECT * FROM articles WHERE id = ?').get(id);
   } else {
     const res = db.prepare(`
       INSERT INTO articles (slug, title, excerpt, body, tag, read_minutes, verified, published, publish_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(rawSlug, title, excerpt, body, tag, read_minutes, verified, published, publishAt, now);
-    invalidatePublicCache();
+    invalidatePublicCache(db);
     return db.prepare('SELECT * FROM articles WHERE id = ?').get(res.lastInsertRowid);
   }
 }
@@ -605,7 +672,7 @@ export function hskLabel(hsk) {
 }
 
 export function publishedWordStamp(db) {
-  return currentStamp(db);
+  return loadPublicCache(db).stamp;
 }
 
 export function getAdminDashboard(db) {
