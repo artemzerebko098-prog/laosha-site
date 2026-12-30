@@ -1,12 +1,69 @@
 (() => {
+  const STORE_KEY = 'laosha.savedWords.v1';
+
+  function readSavedWords() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+      const current = Array.isArray(raw) ? raw.filter((w) => w && w.hanzi) : [];
+      if (current.length) return current;
+      const legacy = JSON.parse(localStorage.getItem('laosha.reading.v1') || '[]');
+      return Array.isArray(legacy) ? legacy.filter((w) => w && w.hanzi) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function updateSavedLinks() {
+    const count = readSavedWords().length;
+    document.querySelectorAll('[data-saved-link]').forEach((link) => {
+      const countEl = link.querySelector('[data-saved-count]');
+      const heart = link.querySelector('.saved-heart');
+      if (heart) heart.textContent = count > 0 ? '♥' : '♡';
+      if (!countEl) return;
+      if (count > 0) {
+        countEl.hidden = false;
+        countEl.textContent = '· ' + count;
+      } else {
+        countEl.hidden = true;
+        countEl.textContent = '';
+      }
+      link.setAttribute('aria-label', count > 0 ? 'Мои слова, сохранено: ' + count : 'Мои слова');
+    });
+  }
+
+  updateSavedLinks();
+  window.addEventListener('storage', (e) => {
+    if (!e.key || e.key === STORE_KEY || e.key === 'laosha.reading.v1') updateSavedLinks();
+  });
+  window.addEventListener('laosha-saved-words', updateSavedLinks);
+
   // Mobile menu
   const toggle = document.querySelector('[data-menu-toggle]');
-  const mobileNav = document.querySelector('[data-mobile-nav]');
+  const mobileNav = document.querySelector('#main-nav');
+  function setMenuOpen(open) {
+    if (!toggle || !mobileNav) return;
+    mobileNav.classList.toggle('is-open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'Закрыть меню' : 'Открыть меню');
+  }
+  function closeMenu() {
+    setMenuOpen(false);
+  }
   if (toggle && mobileNav) {
-    toggle.addEventListener('click', () => {
-      const open = mobileNav.hidden;
-      mobileNav.hidden = !open;
-      toggle.setAttribute('aria-expanded', String(open));
+    toggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setMenuOpen(!mobileNav.classList.contains('is-open'));
+    });
+    mobileNav.addEventListener('click', (e) => {
+      if (e.target.closest('a')) closeMenu();
+    });
+    document.addEventListener('click', (e) => {
+      if (!mobileNav.classList.contains('is-open')) return;
+      if (toggle.contains(e.target) || mobileNav.contains(e.target)) return;
+      closeMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeMenu();
     });
   }
 

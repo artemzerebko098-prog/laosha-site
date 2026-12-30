@@ -5,6 +5,7 @@
  */
 import { numberedToMarked, plainPinyin, splitPinyinSyllables, toneOfSyllable } from './pinyin.js';
 import { RECOGNIZE_LEXICON } from '../data/recognize-lexicon.js';
+import { WORKSHEET_LAYOUT } from './worksheet-layout.js';
 
 const HAN_RE = /\p{Script=Han}/u;
 const CYR_RE = /[а-яё]/i;
@@ -168,7 +169,12 @@ function tokenizeMixed(text) {
   const chars = [...src];
   while (i < chars.length) {
     const ch = chars[i];
-    if (/[\s,，、;；|/]+/u.test(ch) || ch === '\n' || ch === '\r' || ch === '\t') {
+    if (/[\s]+/u.test(ch) || ch === '\n' || ch === '\r' || ch === '\t') {
+      i += 1;
+      continue;
+    }
+    if (/[,，、;；|/]/u.test(ch)) {
+      tokens.push({ kind: 'sep', text: ch });
       i += 1;
       continue;
     }
@@ -197,6 +203,41 @@ function tokenizeMixed(text) {
     i += 1;
   }
   return tokens;
+}
+
+function mergePinyinPieces(tokens, index) {
+  const out = [];
+  let i = 0;
+  while (i < tokens.length) {
+    if (tokens[i].kind !== 'pinyin') {
+      out.push(tokens[i]);
+      i += 1;
+      continue;
+    }
+    const parts = [];
+    let j = i;
+    while (j < tokens.length && tokens[j].kind === 'pinyin') {
+      parts.push(tokens[j].text);
+      j += 1;
+    }
+    let k = 0;
+    while (k < parts.length) {
+      let best = 1;
+      for (let len = parts.length - k; len >= 2; len -= 1) {
+        const slice = parts.slice(k, k + len);
+        const spaced = lookupPinyin(index, slice.join(' '));
+        const joined = lookupPinyin(index, slice.join(''));
+        if ((spaced.matches && spaced.matches.length) || (joined.matches && joined.matches.length)) {
+          best = len;
+          break;
+        }
+      }
+      out.push({ kind: 'pinyin', text: parts.slice(k, k + best).join(' ') });
+      k += best;
+    }
+    i = j;
+  }
+  return out;
 }
 
 function publicWord(entry, extra = {}) {
@@ -445,7 +486,7 @@ export function recognizeText(text, index) {
     }
   }
 
-  const pieces = kind === 'zh' ? [{ kind: 'zh', text: raw }] : tokenizeMixed(raw);
+  const pieces = kind === 'zh' ? [{ kind: 'zh', text: raw }] : mergePinyinPieces(tokenizeMixed(raw), index);
   const items = [];
   const words = [];
   const unrecognized = [];
@@ -453,7 +494,7 @@ export function recognizeText(text, index) {
   const missingTranslation = [];
 
   for (const piece of pieces) {
-    if (piece.kind === 'punct') continue;
+    if (piece.kind === 'punct' || piece.kind === 'sep') continue;
     let resolved;
     if (piece.kind === 'zh') resolved = resolveHanziToken(index, piece.text);
     else if (piece.kind === 'ru') resolved = resolveRussianToken(index, piece.text);
@@ -477,7 +518,7 @@ export function recognizeText(text, index) {
   return { kind, items, words, unrecognized, ambiguous, missingTranslation };
 }
 
-export function paginateWorksheetWords(words, rowsPerPage = 12) {
+export function paginateWorksheetWords(words, rowsPerPage = WORKSHEET_LAYOUT.rowsPerPage) {
   const pages = [];
   let current = [];
   for (const word of words || []) {
@@ -536,6 +577,26 @@ export function annotateHanziRuns(text, index) {
 
 export function firstGlossOf(ru) {
   return firstGloss(ru);
+}
+
+export function recognitionUserMessages(rec) {
+  const notes = [];
+  if (!rec || rec.kind === 'empty') return notes;
+  for (const item of rec.items || []) {
+    if (item.status === 'ambiguous' || item.status === 'choice') {
+      notes.push('Для «' + item.input + '» есть несколько вариантов — выбери нужный.');
+    }
+  }
+  if (rec.unrecognized && rec.unrecognized.length) {
+    notes.push('Не распознали: ' + rec.unrecognized.join(', ') + '.');
+  }
+  if (rec.missingTranslation && rec.missingTranslation.length) {
+    notes.push('Нет надёжного перевода: ' + rec.missingTranslation.join(', ') + '. Можно вписать свой.');
+  }
+  if (!notes.length && !(rec.words && rec.words.length) && rec.kind !== 'empty') {
+    notes.push('Не получилось разобрать этот ввод. Попробуй иероглифы, пиньинь или русское слово.');
+  }
+  return notes;
 }
 
 export { queryHasTone, toneSignature, lookupPinyin, lookupRussian };

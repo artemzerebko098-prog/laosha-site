@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { dictionary as SEED_DICTIONARY } from '../data/seed-dictionary.js';
 import { DEFAULT_SETTINGS, DEFAULT_DAILY_HANZI, STARTER_ARTICLES } from '../data/seed-content.js';
 import { plainPinyin, syllablesOf, toneOfSyllable, numberedToMarked } from '../shared/pinyin.js';
-import { RU_ALIASES, queryHasTone, toneSignature } from '../shared/recognize.js';
+import { RU_ALIASES, buildRecognizeIndex, detectInputKind, queryHasTone, recognizeText, toneSignature } from '../shared/recognize.js';
 
 export function createDb(dbPath) {
   const dir = path.dirname(dbPath);
@@ -485,11 +485,32 @@ export function searchWordsList(words, query, limit = 24) {
   return combined.slice(0, limit).map((s) => s.w);
 }
 
+function searchRecognizedWords(words, query, limit) {
+  const raw = String(query || '').trim();
+  if (!raw) return [];
+  const kind = detectInputKind(raw);
+  const multi = /[,，、;；|/]/.test(raw) || kind === 'mixed' || raw.split(/\s+/).filter(Boolean).length > 1;
+  if (!multi) return [];
+  const rec = recognizeText(raw, buildRecognizeIndex(words));
+  const byHanzi = new Map(words.map((w) => [w.hanzi, w]));
+  const out = [];
+  const seen = new Set();
+  for (const item of rec.words || []) {
+    const hit = byHanzi.get(item.hanzi);
+    if (!hit || seen.has(hit.slug || hit.hanzi)) continue;
+    seen.add(hit.slug || hit.hanzi);
+    out.push(hit);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 export function searchPublicWords(db, query, { limit = 24, logEmpty = false } = {}) {
   const q = String(query || '').trim();
   if (!q) return [];
   const all = loadPublicCache(db).words;
-  const results = searchWordsList(all, q, limit);
+  const recognized = searchRecognizedWords(all, q, limit);
+  const results = recognized.length ? recognized : searchWordsList(all, q, limit);
   if (logEmpty && results.length === 0 && q.length >= 2 && q.length <= 120) {
     logEmptySearch(db, q);
   }
@@ -535,7 +556,7 @@ export function upsertWord(db, data) {
   const hanzi = String(data.hanzi || '').trim();
   const pinyin = String(data.pinyin || '').trim();
   const ru = String(data.ru || '').trim();
-  if (!hanzi || !pinyin || !ru) throw new Error('Заполните иероглиф, пиньинь и перевод');
+  if (!hanzi || !pinyin || !ru) throw new Error('Заполни иероглиф, пиньинь и перевод');
   const hsk = Math.min(6, Math.max(1, Number(data.hsk) || 1));
   const pos = String(data.pos || 'слово').trim() || 'слово';
   const notes = String(data.notes || '').trim();
@@ -590,7 +611,7 @@ export function upsertArticle(db, data) {
   const verified = data.verified ? 1 : 0;
   const published = data.published ? 1 : 0;
   const publishAt = normalizePublishAt(data.publish_at);
-  if (!title || !body) throw new Error('Заполните заголовок и текст статьи');
+  if (!title || !body) throw new Error('Заполни заголовок и текст статьи');
 
   const rawSlug = String(data.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') || ('article-' + Date.now().toString(36));
 

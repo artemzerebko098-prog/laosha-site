@@ -117,6 +117,69 @@ img { max-width: 100%; height: auto; display: block; }
   gap: 0.6rem;
 }
 
+.header-saved,
+.nav-saved-mobile {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.38rem 0.62rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.header-saved:hover,
+.nav-saved-mobile:hover {
+  background: var(--bg-alt);
+}
+
+.saved-heart {
+  color: var(--coral);
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.saved-count {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.nav-saved-mobile {
+  display: none;
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.saved-add-form {
+  margin-bottom: 1.25rem;
+}
+
+.saved-add-form label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+}
+
+.saved-add-row {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.saved-add-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  font: inherit;
+}
+
 .menu-toggle {
   display: none;
   flex-direction: column;
@@ -1565,6 +1628,12 @@ a.py-token:hover {
   .header-cta-desktop {
     display: none;
   }
+  .header-saved-label {
+    display: none;
+  }
+  .nav-saved-mobile {
+    display: inline-flex;
+  }
   .main-nav {
     display: none;
     position: absolute;
@@ -1773,7 +1842,7 @@ a.py-token:hover {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 8mm;
   }
 
   html, body {
@@ -1782,6 +1851,7 @@ a.py-token:hover {
     margin: 0 !important;
     padding: 0 !important;
     overflow: visible !important;
+    width: 194mm !important;
   }
 
   .site-header,
@@ -1789,18 +1859,20 @@ a.py-token:hover {
   .page-head,
   .tool-panel,
   .breadcrumbs,
-  .no-print {
+  .no-print,
+  .ws-stroke-preview {
     display: none !important;
   }
 
   .site-main,
   .section,
   .ws-section,
-  .container {
+  .container,
+  .ws-sheets {
     margin: 0 !important;
     padding: 0 !important;
-    max-width: 100% !important;
-    width: 100% !important;
+    max-width: 194mm !important;
+    width: 194mm !important;
   }
 
   .worksheet-sheet {
@@ -1810,11 +1882,19 @@ a.py-token:hover {
     box-shadow: none !important;
     border-radius: 0 !important;
     background: #FFFFFF !important;
+    width: 194mm !important;
+    height: 281mm !important;
+    max-height: 281mm !important;
+    overflow: hidden !important;
+    break-after: page !important;
+    page-break-after: always !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
-  .worksheet-sheet + .worksheet-sheet {
-    page-break-before: always !important;
-    break-before: page !important;
+  .worksheet-sheet:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
   }
 
   .ws-sheet-header {
@@ -1823,27 +1903,60 @@ a.py-token:hover {
     justify-content: space-between !important;
     align-items: center !important;
     border-bottom: 1.5px solid #111318 !important;
-    padding-bottom: 6mm !important;
-    margin-bottom: 6mm !important;
+    height: 16mm !important;
+    max-height: 16mm !important;
+    padding: 0 0 1.5mm !important;
+    margin: 0 0 3mm !important;
+    overflow: hidden !important;
+  }
+
+  .ws-print-mark {
+    width: 8mm !important;
+    height: 8mm !important;
+    font-size: 4.2mm !important;
   }
 
   .ws-qr-box {
-    width: 18mm !important;
-    height: 18mm !important;
+    width: 14mm !important;
+    height: 14mm !important;
   }
 
   .ws-rows {
-    gap: 5.5mm !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 1.5mm !important;
   }
 
   .ws-row {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.4mm !important;
+    height: 19.2mm !important;
+    max-height: 19.2mm !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+    overflow: hidden !important;
+  }
+
+  .ws-row-head {
+    height: 3.6mm !important;
+    max-height: 3.6mm !important;
+    font-size: 3.1mm !important;
+    line-height: 3.6mm !important;
+    overflow: hidden !important;
   }
 
   .ws-cells {
-    grid-template-columns: repeat(10, 1fr) !important;
-    gap: 1.5mm !important;
+    display: grid !important;
+    grid-template-columns: repeat(10, 15.6mm) !important;
+    gap: 1.2mm !important;
+    height: 15.6mm !important;
+  }
+
+  .ws-cell,
+  .ws-cell svg {
+    width: 15.6mm !important;
+    height: 15.6mm !important;
   }
 }
 

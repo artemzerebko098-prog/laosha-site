@@ -69,7 +69,7 @@
       const useColors = colorsCheck.checked;
       const rec = data.recognition || {};
 
-      if (data.kind === 'ru' || data.kind === 'pinyin') {
+      if (data.kind === 'ru' || data.kind === 'pinyin' || data.kind === 'mixed') {
         const words = rec.words || [];
         const amb = rec.ambiguous || [];
         if (amb.length) {

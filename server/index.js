@@ -48,6 +48,7 @@ import {
   renderHomePage,
   renderHskPage,
   renderJournalIndex,
+  renderNotFoundPage,
   renderSavedPage,
   renderSearchPage,
   renderWordPage,
@@ -289,27 +290,26 @@ export function convertAnyText(db, text) {
   const { index } = getRuntimeLexicon(db);
   if (!raw.trim()) return { kind: 'empty', text: raw, tokens: [], plain: '', recognition: null };
 
-  if (kind === 'zh' || (kind === 'mixed' && /\p{Script=Han}/u.test(raw))) {
+  if (kind === 'zh') {
     const segmented = segmentChineseText(db, raw);
-    return { kind: kind === 'mixed' ? 'mixed' : 'zh', text: raw, ...segmented, recognition: recognizeText(raw, index) };
+    return { kind: 'zh', text: raw, ...segmented, recognition: recognizeText(raw, index) };
   }
 
-  if (kind === 'pinyin') {
-    const marked = numberedToMarked(raw) || raw;
+  if (kind === 'pinyin' || kind === 'ru' || kind === 'mixed') {
     const recognition = recognizeText(raw, index);
+    const marked = kind === 'pinyin' ? (numberedToMarked(raw) || raw) : (recognition.words || []).map((w) => w.pinyin).filter(Boolean).join(' ');
+    if (kind === 'mixed' && /\p{Script=Han}/u.test(raw) && !(recognition.words && recognition.words.length)) {
+      const segmented = segmentChineseText(db, raw);
+      return { kind: 'mixed', text: raw, ...segmented, recognition };
+    }
     return {
-      kind: 'pinyin',
+      kind,
       text: raw,
       marked,
       tokens: [],
       plain: marked,
       recognition,
     };
-  }
-
-  if (kind === 'ru') {
-    const recognition = recognizeText(raw, index);
-    return { kind: 'ru', text: raw, tokens: [], plain: '', recognition };
   }
 
   return {
@@ -842,7 +842,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         const slug = decodeURIComponent(pathname.slice('/dictionary/'.length)).replace(/\/$/, '');
         const word = getWordBySlug(db, slug);
         if (!word || !word.published) {
-          sendText(res, 404, 'Слово не найдено');
+          sendHtml(res, 404, renderNotFoundPage({ origin, title: 'Слово не найдено', lead: 'Такой карточки нет в открытом словаре. Попробуй поиск или открой список слов.' }));
           return;
         }
         recordPageview(db, `/dictionary/${word.slug}`);
@@ -941,7 +941,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         const slug = decodeURIComponent(pathname.slice('/decks/'.length)).replace(/\/$/, '');
         const found = PUBLIC_DECKS.find((d) => d.slug === slug);
         if (!found) {
-          sendText(res, 404, 'Набор не найден');
+          sendHtml(res, 404, renderNotFoundPage({ origin, title: 'Набор не найден', lead: 'Такого набора нет. Открой список готовых колод и выбери другую тему.' }));
           return;
         }
         recordPageview(db, `/decks/${found.slug}/`);
@@ -964,7 +964,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         const slug = decodeURIComponent(pathname.slice('/reading/'.length)).replace(/\/$/, '');
         const story = readings.find((r) => r.slug === slug);
         if (!story) {
-          sendText(res, 404, 'Текст не найден');
+          sendHtml(res, 404, renderNotFoundPage({ origin, title: 'Текст не найден', lead: 'Такого текста нет в разделе чтения. Вернись к списку коротких историй.' }));
           return;
         }
         recordPageview(db, `/reading/${story.slug}/`);
@@ -988,7 +988,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         const slug = decodeURIComponent(pathname.slice('/journal/'.length)).replace(/\/$/, '');
         const article = getArticleBySlug(db, slug);
         if (!article) {
-          sendText(res, 404, 'Статья не найдена');
+          sendHtml(res, 404, renderNotFoundPage({ origin, title: 'Статья не найдена', lead: 'Такой статьи нет в журнале. Открой список разборов и выбери другую тему.' }));
           return;
         }
         recordPageview(db, `/journal/${article.slug}`);
@@ -1009,7 +1009,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         return;
       }
 
-      sendText(res, 404, 'Страница не найдена');
+      sendHtml(res, 404, renderNotFoundPage({ origin, title: 'Страница не найдена', lead: 'Такой страницы нет. Проверь адрес или вернись на главную.' }));
     } catch (err) {
       console.error('Server error:', err);
       sendText(res, 500, 'Внутренняя ошибка сервера');

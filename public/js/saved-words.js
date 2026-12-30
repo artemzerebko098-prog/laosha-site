@@ -51,5 +51,53 @@
     }
   }
 
+  const addForm = document.querySelector('[data-saved-add]');
+  const addInput = document.getElementById('saved-add-input');
+  const addStatus = document.querySelector('[data-saved-add-status]');
+
+  function showAddStatus(text) {
+    if (!addStatus) return;
+    addStatus.hidden = !text;
+    addStatus.textContent = text || '';
+  }
+
+  if (addForm && addInput) {
+    addForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = addInput.value.trim();
+      if (!raw) {
+        showAddStatus('Введи иероглифы, пиньинь или русское слово.');
+        return;
+      }
+      showAddStatus('Распознаём слова…');
+      try {
+        const res = await fetch('/api/public/recognize?text=' + encodeURIComponent(raw));
+        const data = await res.json();
+        const words = (data.words || []).filter((w) => w && w.hanzi);
+        if (!words.length) {
+          const unknown = (data.unrecognized || []).join(', ');
+          showAddStatus(unknown
+            ? 'Не распознали: ' + unknown + '. Попробуй иероглифы, пиньинь или русское слово.'
+            : 'Не получилось разобрать этот ввод. Попробуй иероглифы, пиньинь или русское слово.');
+          return;
+        }
+        words.forEach((w) => window.laoshaSavedWords.keep(w));
+        addInput.value = '';
+        const extra = [];
+        if (data.unrecognized && data.unrecognized.length) extra.push('Не распознали: ' + data.unrecognized.join(', ') + '.');
+        if (data.ambiguous && data.ambiguous.length) extra.push('Для части ввода есть несколько вариантов — уточни написание.');
+        showAddStatus(extra.join(' ') || 'Добавили в список.');
+        render();
+      } catch {
+        showAddStatus('Не удалось разобрать текст. Попробуй ещё раз.');
+      }
+    });
+  }
+
+  window.addEventListener('laosha-saved-words', render);
+  window.addEventListener('storage', (e) => {
+    if (!e.key || e.key === 'laosha.savedWords.v1' || e.key === 'laosha.reading.v1') render();
+  });
+
   render();
 })();

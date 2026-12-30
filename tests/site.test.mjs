@@ -158,7 +158,7 @@ test('Admin first-run setup, auth gate, empty searches, word CRUD + sitemap upda
   const firstRes = await fetch(baseUrl + '/admin');
   assert.equal(firstRes.status, 200);
   const firstHtml = await firstRes.text();
-  assert.ok(firstHtml.includes('Создайте доступ в админку'));
+  assert.ok(firstHtml.includes('Создай доступ в админку'));
 
   // 2. Complete first-run setup
   const testPwd = 'TestLaoshaPass2026!';

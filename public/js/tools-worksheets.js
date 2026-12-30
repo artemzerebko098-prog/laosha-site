@@ -13,7 +13,9 @@
   const noticeEl = document.getElementById('ws-notice');
   if (!input || !rowsEl) return;
 
-  const ROWS_PER_PAGE = 12;
+  const appRoot = document.querySelector('[data-worksheets-app]');
+  const ROWS_PER_PAGE = Number(appRoot && appRoot.getAttribute('data-rows-per-page')) || 12;
+  const emptyHintEl = document.getElementById('ws-empty-hint');
   const headerTemplateHtml = firstSheet?.querySelector('.ws-sheet-header')?.outerHTML || '';
   let currentWords = [];
 
@@ -64,6 +66,14 @@
         py: idx === 0 ? word.pinyin || '' : '',
         ru: idx === 0 ? word.ru || '' : '',
       }));
+      if (rows.length > ROWS_PER_PAGE) {
+        if (current.length) {
+          pages.push(current);
+          current = [];
+        }
+        for (let i = 0; i < rows.length; i += ROWS_PER_PAGE) pages.push(rows.slice(i, i + ROWS_PER_PAGE));
+        continue;
+      }
       if (current.length && current.length + rows.length > ROWS_PER_PAGE) {
         pages.push(current);
         current = [];
@@ -72,6 +82,17 @@
     }
     if (current.length) pages.push(current);
     return pages;
+  }
+
+  function setPrintEnabled(enabled, hint) {
+    if (printBtn) {
+      printBtn.disabled = !enabled;
+      printBtn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+    }
+    if (emptyHintEl) {
+      emptyHintEl.hidden = enabled;
+      if (!enabled && hint) emptyHintEl.textContent = hint;
+    }
   }
 
   function renderRowsHtml(entries, { gridType, traceCount, showPy, showRu }) {
@@ -169,6 +190,7 @@
       rowsEl.innerHTML = '<p class="muted">Введи слова иероглифами, пиньинем или по-русски.</p>';
       if (previewEl) previewEl.hidden = true;
       if (statusEl) statusEl.textContent = '0 знаков · 0 листов А4';
+      setPrintEnabled(false, 'Нечего печатать: сначала распознай хотя бы один иероглиф. Если слова нет в словаре, впиши его иероглифами.');
       return;
     }
 
@@ -208,6 +230,7 @@
         ' · ' +
         totalPages + ' ' + pluralRu(totalPages, 'лист', 'листа', 'листов') + ' А4 · Готово к печати';
     }
+    setPrintEnabled(true);
     renderStrokePreview(rowEntries);
   }
 
@@ -387,6 +410,7 @@
 
   if (printBtn) {
     printBtn.addEventListener('click', () => {
+      if (printBtn.disabled) return;
       try {
         const chars = document.querySelectorAll('#ws-sheets .ws-row').length;
         const pages = chars ? document.querySelectorAll('#ws-sheets .worksheet-sheet').length : 0;
