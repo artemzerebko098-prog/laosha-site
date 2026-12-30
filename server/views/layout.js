@@ -164,12 +164,22 @@ export function renderLayout({
             (n) => `<a class="nav-link${activeNav === n.key ? ' is-active' : ''}" href="${n.href}">${esc(n.label)}</a>`,
           )
           .join('')}
+        <a class="nav-link nav-saved-mobile" href="/saved/" data-saved-link>
+          <span class="saved-heart" aria-hidden="true">♡</span>
+          <span>Мои слова</span>
+          <span class="saved-count" data-saved-count hidden></span>
+        </a>
         <div class="mobile-nav-cta">
           <a class="btn btn-primary" href="/go/web?from=header-mobile" target="_blank" rel="noopener">Открыть тренажёр</a>
         </div>
       </nav>
 
       <div class="header-actions">
+        <a class="header-saved" href="/saved/" data-saved-link>
+          <span class="saved-heart" aria-hidden="true">♡</span>
+          <span class="header-saved-label">Мои слова</span>
+          <span class="saved-count" data-saved-count hidden></span>
+        </a>
         <a class="btn btn-primary btn-sm header-cta-desktop" href="/go/web?from=header" target="_blank" rel="noopener">Тренажёр</a>
         <button class="menu-toggle" type="button" aria-label="Открыть меню" aria-controls="main-nav" aria-expanded="false" data-menu-toggle>
           <span></span><span></span><span></span>

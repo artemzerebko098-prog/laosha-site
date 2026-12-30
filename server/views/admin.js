@@ -6,8 +6,8 @@ export function renderAdminSetup({ error = '', username = '' } = {}) {
       <div class="container auth-container">
         <div class="auth-card">
           <div class="eyebrow">Первый вход</div>
-          <h1>Создайте доступ в админку</h1>
-          <p class="muted">Придумайте логин и надёжный пароль (минимум 8 символов). Они сохранятся в вашей базе — пароль хранится только в зашифрованном виде (scrypt).</p>
+          <h1>Создай доступ в админку</h1>
+          <p class="muted">Придумай логин и надёжный пароль (минимум 8 символов). Они сохранятся в твоей базе — пароль хранится только в зашифрованном виде (scrypt).</p>
           ${error ? `<div class="alert alert-error">${esc(error)}</div>` : ''}
           <form method="POST" action="/admin/setup" class="stack-md">
             <div class="field">
@@ -20,7 +20,7 @@ export function renderAdminSetup({ error = '', username = '' } = {}) {
               <input id="pwd1" name="password" type="password" minlength="8" required autocomplete="new-password" />
             </div>
             <div class="field">
-              <label for="pwd2">Повторите пароль</label>
+              <label for="pwd2">Повтори пароль</label>
               <input id="pwd2" name="password_confirm" type="password" minlength="8" required autocomplete="new-password" />
             </div>
             <button class="btn btn-primary" type="submit">Сохранить и войти в админку</button>
@@ -44,7 +44,7 @@ export function renderAdminLogin({ error = '', username = '' } = {}) {
         <div class="auth-card">
           <div class="eyebrow">Панель управления</div>
           <h1>Вход в админку Лаоши</h1>
-          <p class="muted">Введите ваш логин и пароль владельца — браузер сможет запомнить их автоматически.</p>
+          <p class="muted">Введи свой логин и пароль владельца — браузер сможет запомнить их автоматически.</p>
           ${error ? `<div class="alert alert-error">${esc(error)}</div>` : ''}
           <form method="POST" action="/admin/login" class="stack-md">
             <div class="field">
@@ -94,10 +94,10 @@ export function renderAdminPanel({
 
   const hints = {
     dashboard: 'Здесь видна живая картина сайта: сколько слов и статей опубликовано, какие страницы открывают чаще всего и сколько раз нажали переход в приложение.',
-    empty: 'Слова, которые люди искали на сайте и не нашли. Нажмите «Добавить слово» — оно сразу появится в словаре и попадёт в поиск и sitemap.xml.',
+    empty: 'Слова, которые люди искали на сайте и не нашли. Нажми «Добавить слово» — оно сразу появится в словаре и попадёт в поиск и sitemap.xml.',
     words: 'Редактор базы словаря: можно найти любое слово, поправить перевод, примеры или добавить новое без программиста.',
     content: 'Управление мини-квизом «Иероглиф дня» на главной странице и статьями в разделе «Журнал».',
-    settings: 'Тексты на главной, ссылки на тренажёр (браузер, Telegram, MAX) и смена вашего логина/пароля от админки.',
+    settings: 'Тексты на главной, ссылки на тренажёр (браузер, Telegram, MAX) и смена твоего логина/пароля от админки.',
   };
 
   let tabHtml = '';
@@ -356,7 +356,7 @@ export function renderAdminPanel({
 
         <div class="admin-card">
           <h2>Сменить логин и пароль</h2>
-          <p class="muted" style="margin-top:0;">Текущий логин: <strong>${esc(username)}</strong>. Оставьте поля нового пароля пустыми, если хотите поменять только логин.</p>
+          <p class="muted" style="margin-top:0;">Текущий логин: <strong>${esc(username)}</strong>. Оставь поля нового пароля пустыми, если хочешь поменять только логин.</p>
           <form method="POST" action="/admin/credentials" class="stack-md">
             <div class="field">
               <label for="cred-cur">Текущий пароль *</label>
@@ -371,7 +371,7 @@ export function renderAdminPanel({
               <input id="cred-pwd" name="new_password" type="password" minlength="8" autocomplete="new-password" />
             </div>
             <div class="field">
-              <label for="cred-pwd2">Повторите новый пароль</label>
+              <label for="cred-pwd2">Повтори новый пароль</label>
               <input id="cred-pwd2" name="new_password_confirm" type="password" minlength="8" autocomplete="new-password" />
             </div>
             <div><button class="btn btn-outline" type="submit">Обновить доступ</button></div>

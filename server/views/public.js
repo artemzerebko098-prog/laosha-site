@@ -233,7 +233,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           <a class="goal-card" href="/decks/hsk1-starter/">
             <span class="pill pill-green">Старт с нуля</span>
             <h3>С нуля за 5 минут в день</h3>
-            <p>12 первых опорных слов, из которых уже сегодня соберёте живые фразы о себе и простые вопросы.</p>
+            <p>12 первых опорных слов, из которых уже сегодня соберёшь живые фразы о себе и простые вопросы.</p>
             <span class="tool-link">Открыть стартовый набор →</span>
           </a>
 
@@ -268,7 +268,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           <a class="tool-card" href="/tools/worksheets/">
             <div class="tool-icon">田</div>
             <h3>Генератор прописей PDF</h3>
-            <p>Соберите чистый лист А4 с сетками 田字格 и 米字格, пиньинем и QR-кодом для печати.</p>
+            <p>Собери чистый лист А4 с сетками 田字格 и 米字格, пиньинем и QR-кодом для печати.</p>
             <span class="tool-link">Сделать прописи →</span>
           </a>
 
@@ -307,7 +307,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           <p class="muted">Сайт помогает найти слово, разобрать текст и распечатать прописи. А в приложении Лаоши эти слова превращаются в привычку — без скучных учебников.</p>
           <ul class="feature-check-list">
             <li><strong>38 коротких уроков</strong> — от тонов до живых диалогов в кафе и дорамах</li>
-            <li><strong>Карточки и свой словарь</strong> — добавляйте любые слова с сайта в один клик</li>
+            <li><strong>Карточки и свой словарь</strong> — добавляй любые слова с сайта в один клик</li>
             <li><strong>Письмо пальцем и мини-игры</strong> — маджонг, фонарики и аркада на тоны</li>
             <li><strong>Работает везде</strong> — в браузере, Telegram и MAX без установки</li>
           </ul>
@@ -657,7 +657,7 @@ function renderStrokeLab(chars, perChar, word) {
                   <button type="button" class="stroke-btn" data-stroke-replay>↻ Повторить</button>
                   <button type="button" class="stroke-btn" data-stroke-trace>✎ Обвести</button>
                 </div>
-                <p class="stroke-hint muted" data-stroke-hint>Нажмите на любую клетку в раскадровке ниже, чтобы перейти к этой черте.</p>
+                <p class="stroke-hint muted" data-stroke-hint>Нажми на любую клетку в раскадровке ниже, чтобы перейти к этой черте.</p>
               </div>
             </div>
             <div class="stroke-steps-title">Пошаговая раскадровка черт</div>
@@ -1153,7 +1153,7 @@ export function renderArticlePage({ origin, article, otherArticles, annotate = n
         <aside class="word-sidebar">
           <div class="sidebar-card">
             <h3>Практика сразу после чтения</h3>
-            <p class="muted">Закрепите тему из статьи в тренажёре Лаоши или распечатайте лист прописей.</p>
+            <p class="muted">Закрепи тему из статьи в тренажёре Лаоши или распечатай лист прописей.</p>
             <div class="stack-sm">
               <a class="btn btn-primary" href="/go/web?startapp=${encodeURIComponent(pack)}&article=${encodeURIComponent(article.slug)}&from=article-${encodeURIComponent(article.slug)}" target="_blank" rel="noopener">Повторить в тренажёре</a>
               <a class="btn btn-outline" href="/tools/worksheets/">Генератор прописей PDF</a>
@@ -1164,7 +1164,7 @@ export function renderArticlePage({ origin, article, otherArticles, annotate = n
           ${
             otherArticles.length
               ? `<div class="sidebar-card">
-                  <h3>Читайте также</h3>
+                  <h3>Читай также</h3>
                   <div class="related-list">
                     ${otherArticles
                       .map(
@@ -1204,6 +1204,14 @@ export function renderSavedPage({ origin }) {
     </section>
     <section class="section">
       <div class="container">
+        <form class="saved-add-form" data-saved-add>
+          <label for="saved-add-input">Добавить слова: иероглифы, пиньинь или русский</label>
+          <div class="saved-add-row">
+            <input id="saved-add-input" name="words" type="text" placeholder="Например: чай, nihao, 谢谢" autocomplete="off" />
+            <button type="submit" class="btn btn-primary">Добавить</button>
+          </div>
+          <p class="muted" data-saved-add-status hidden></p>
+        </form>
         <div id="saved-app" data-saved-app>
           <p class="muted">Загружаем список…</p>
         </div>
@@ -1218,5 +1226,28 @@ export function renderSavedPage({ origin }) {
     noindex: true,
     body,
     scripts: ['/js/laosha-learn.js', '/js/saved-words.js'],
+  });
+}
+
+export function renderNotFoundPage({ origin, title = 'Страница не найдена', lead = 'Такой страницы нет. Проверь адрес или вернись на главную.' }) {
+  const body = `
+    <section class="page-head">
+      <div class="container">
+        <nav class="breadcrumbs"><a href="/">Лаоша</a> / <span>${esc(title)}</span></nav>
+        <h1>${esc(title)}</h1>
+        <p class="page-lead">${esc(lead)}</p>
+        <div class="hero-cta-row">
+          <a class="btn btn-primary" href="/">На главную</a>
+          <a class="btn btn-outline" href="/dictionary/">Открыть словарь</a>
+        </div>
+      </div>
+    </section>
+  `;
+  return renderLayout({
+    title: `${title} — Лаоша`,
+    description: lead,
+    canonical: `${origin}/`,
+    noindex: true,
+    body,
   });
 }

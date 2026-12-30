@@ -208,7 +208,7 @@
     board.classList.remove('is-tracing');
     traceBtn.textContent = '✎ Обвести';
     traceBtn.classList.remove('is-on');
-    hintEl.textContent = 'Нажмите на любую клетку в раскадровке ниже, чтобы перейти к этой черте.';
+    hintEl.textContent = 'Нажми на любую клетку в раскадровке ниже, чтобы перейти к этой черте.';
     renderBoard();
   }
 
@@ -262,7 +262,7 @@
         },
       });
     } catch {
-      hintEl.textContent = 'Режим обводки сейчас не загрузился. Попробуйте обновить страницу.';
+      hintEl.textContent = 'Режим обводки сейчас не загрузился. Попробуй обновить страницу.';
     }
   }
 

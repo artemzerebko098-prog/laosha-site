@@ -1,6 +1,9 @@
 import { PUBLIC_DECKS } from '../data/seed-content.js';
 import { readings } from '../data/readings.js';
 
+/** Fixed last-modified date for static marketing/tool pages. Never "today". */
+export const STATIC_CONTENT_DATE = '2026-12-20';
+
 function escapeXml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -47,48 +50,84 @@ export function renderRobotsTxt(origin) {
   ].join('\n');
 }
 
+function isoDate(value, fallback = STATIC_CONTENT_DATE) {
+  const raw = String(value || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  return fallback;
+}
+
+function maxDate(dates, fallback = STATIC_CONTENT_DATE) {
+  const clean = (dates || []).map((d) => isoDate(d, '')).filter(Boolean).sort();
+  return clean.length ? clean[clean.length - 1] : fallback;
+}
+
+function wordLastmod(word) {
+  return isoDate(word && (word.updated_at || word.publish_at));
+}
+
+function articleLastmod(article) {
+  return isoDate(article && (article.updated_at || article.publish_at));
+}
+
 export function renderSitemapXml(origin, words, articles, decks = PUBLIC_DECKS) {
-  const today = new Date().toISOString().slice(0, 10);
+  const wordDates = (words || []).map(wordLastmod);
+  const articleDates = (articles || []).map(articleLastmod);
+  const readingDates = readings.map((story) => isoDate(story.updated || story.published || STATIC_CONTENT_DATE));
+  const deckDates = (decks || []).map((deck) => {
+    const childDates = (deck.wordSlugs || [])
+      .map((slug) => (words || []).find((w) => w.slug === slug))
+      .filter(Boolean)
+      .map(wordLastmod);
+    return maxDate([deck.updated, ...childDates], STATIC_CONTENT_DATE);
+  });
+
+  const dictionaryHub = maxDate(wordDates);
+  const journalHub = maxDate(articleDates);
+  const readingHub = maxDate(readingDates);
+  const decksHub = maxDate(deckDates);
+  const toolsHub = STATIC_CONTENT_DATE;
+  const homeDate = maxDate([dictionaryHub, journalHub, readingHub, decksHub, toolsHub, STATIC_CONTENT_DATE]);
+
   const urls = [
-    { loc: `${origin}/`, lastmod: today, priority: '1.0' },
-    { loc: `${origin}/dictionary/`, lastmod: today, priority: '0.9' },
-    { loc: `${origin}/marathon/`, lastmod: today, priority: '0.9' },
-    { loc: `${origin}/tools/`, lastmod: today, priority: '0.9' },
-    { loc: `${origin}/tools/worksheets/`, lastmod: today, priority: '0.9' },
-    { loc: `${origin}/tools/pinyin/`, lastmod: today, priority: '0.9' },
-    { loc: `${origin}/tools/level-test/`, lastmod: today, priority: '0.9' },
-    { loc: `${origin}/hsk/`, lastmod: today, priority: '0.8' },
-    { loc: `${origin}/decks/`, lastmod: today, priority: '0.8' },
-    { loc: `${origin}/reading/`, lastmod: today, priority: '0.8' },
-    { loc: `${origin}/journal/`, lastmod: today, priority: '0.8' },
+    { loc: `${origin}/`, lastmod: homeDate, priority: '1.0' },
+    { loc: `${origin}/dictionary/`, lastmod: dictionaryHub, priority: '0.9' },
+    { loc: `${origin}/marathon/`, lastmod: STATIC_CONTENT_DATE, priority: '0.9' },
+    { loc: `${origin}/tools/`, lastmod: toolsHub, priority: '0.9' },
+    { loc: `${origin}/tools/worksheets/`, lastmod: STATIC_CONTENT_DATE, priority: '0.9' },
+    { loc: `${origin}/tools/pinyin/`, lastmod: STATIC_CONTENT_DATE, priority: '0.9' },
+    { loc: `${origin}/tools/level-test/`, lastmod: STATIC_CONTENT_DATE, priority: '0.9' },
+    { loc: `${origin}/hsk/`, lastmod: maxDate([dictionaryHub, STATIC_CONTENT_DATE]), priority: '0.8' },
+    { loc: `${origin}/decks/`, lastmod: decksHub, priority: '0.8' },
+    { loc: `${origin}/reading/`, lastmod: readingHub, priority: '0.8' },
+    { loc: `${origin}/journal/`, lastmod: journalHub, priority: '0.8' },
   ];
 
-  for (const story of readings) {
+  readings.forEach((story, idx) => {
     urls.push({
       loc: `${origin}/reading/${encodeURIComponent(story.slug)}/`,
-      lastmod: today,
+      lastmod: readingDates[idx],
       priority: '0.7',
     });
-  }
+  });
 
-  for (const d of decks) {
+  (decks || []).forEach((d, idx) => {
     urls.push({
       loc: `${origin}/decks/${encodeURIComponent(d.slug)}/`,
-      lastmod: today,
+      lastmod: deckDates[idx],
       priority: '0.8',
     });
-  }
+  });
   for (const w of words) {
     urls.push({
       loc: `${origin}/dictionary/${encodeURIComponent(w.slug)}`,
-      lastmod: (w.updated_at || today).slice(0, 10),
+      lastmod: wordLastmod(w),
       priority: '0.7',
     });
   }
   for (const a of articles) {
     urls.push({
       loc: `${origin}/journal/${encodeURIComponent(a.slug)}`,
-      lastmod: (a.updated_at || today).slice(0, 10),
+      lastmod: articleLastmod(a),
       priority: '0.7',
     });
   }

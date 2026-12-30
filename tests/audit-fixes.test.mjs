@@ -84,7 +84,8 @@ test('Audit #4 & #5: worksheets presets selector matches HTML and supports multi
     const js = await (await fetch(`${srv.baseUrl}/js/tools-worksheets.js`)).text();
     assert.ok(js.includes('[data-ws-preset]'), 'JS listens to [data-ws-preset]');
     assert.ok(!js.includes('.slice(0, 14)'), 'JS no longer silently truncates at 14 rows');
-    assert.ok(js.includes('ROWS_PER_PAGE = 12'), 'JS paginates at 12 rows per A4 sheet');
+    assert.ok(js.includes('data-rows-per-page'), 'JS reads rows-per-page from the worksheet app markup');
+    assert.ok(html.includes('data-rows-per-page="12"'), 'worksheet page promises 12 rows per A4 sheet');
   } finally {
     await srv.close();
   }

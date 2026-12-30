@@ -6,7 +6,8 @@
   "description": "Лаоша — образовательная платформа и публичный словарь китайского языка",
   "scripts": {
     "start": "node --experimental-sqlite --disable-warning=ExperimentalWarning server/index.js",
-    "test": "node --experimental-sqlite --disable-warning=ExperimentalWarning --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "node --experimental-sqlite --disable-warning=ExperimentalWarning --test --test-concurrency=1 tests/*.test.mjs",
+    "test:pdf": "node --experimental-sqlite --disable-warning=ExperimentalWarning scripts/worksheet-pdf-pages.mjs"
   },
   "engines": {
     "node": ">=22.5.0"

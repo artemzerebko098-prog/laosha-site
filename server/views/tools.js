@@ -1,4 +1,5 @@
 import { esc, renderLayout } from './layout.js';
+import { WORKSHEET_LAYOUT } from '../../shared/worksheet-layout.js';
 
 function toolJsonLd(origin, { name, description, path }) {
   return {
@@ -72,15 +73,15 @@ export function renderWorksheetsTool({ origin, initialWords = '你好 谢谢 茶
       <div class="container">
         <nav class="breadcrumbs"><a href="/">Лаоша</a> / <a href="/tools/">Инструменты</a> / <span>Генератор прописей PDF</span></nav>
         <h1>Генератор китайских прописей PDF</h1>
-        <p class="page-lead">Введи слова или иероглифы, настрой сетку и нажми «Печать / Сохранить PDF» — получится чистый лист А4 (или несколько листов, если знаков больше 12) без меню и лишних элементов.</p>
+        <p class="page-lead">Введи слова или иероглифы, настрой сетку и нажми «Печать / Сохранить PDF» — получится чистый лист А4 (или несколько листов, если знаков больше ${WORKSHEET_LAYOUT.rowsPerPage}) без меню и лишних элементов.</p>
       </div>
     </section>
 
     <section class="section ws-section">
       <div class="container">
-        <div class="tool-panel no-print" data-worksheets-app>
+        <div class="tool-panel no-print" data-worksheets-app data-rows-per-page="${WORKSHEET_LAYOUT.rowsPerPage}">
           <div class="field">
-            <label for="ws-input">Слова для прописи: иероглифы, пиньинь или русский (до 12 знаков на лист А4, слова не рвутся между листами)</label>
+            <label for="ws-input">Слова для прописи: иероглифы, пиньинь или русский (до ${WORKSHEET_LAYOUT.rowsPerPage} знаков на лист А4, слова не рвутся между листами)</label>
             <textarea id="ws-input" rows="3" placeholder="Например: чай, nihao, 水 или 你好 谢谢 茶">${esc(initialWords)}</textarea>
           </div>
           <div class="preset-row">
@@ -121,8 +122,9 @@ export function renderWorksheetsTool({ origin, initialWords = '你好 谢谢 茶
           <div id="ws-notice" class="alert" hidden></div>
 
           <div class="tool-actions">
-            <button type="button" class="btn btn-primary" id="ws-print-btn">Печать / Сохранить PDF (А4)</button>
+            <button type="button" class="btn btn-primary" id="ws-print-btn" disabled>Печать / Сохранить PDF (А4)</button>
             <span class="muted" id="ws-status"></span>
+            <p class="muted" id="ws-empty-hint" hidden>Нечего печатать: сначала распознай хотя бы один иероглиф. Если слова нет в словаре, впиши его иероглифами.</p>
           </div>
         </div>
 
