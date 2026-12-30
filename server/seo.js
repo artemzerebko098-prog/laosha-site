@@ -1,4 +1,5 @@
 import { PUBLIC_DECKS } from '../data/seed-content.js';
+import { readings } from '../data/readings.js';
 
 function escapeXml(str) {
   return String(str || '')
@@ -58,8 +59,17 @@ export function renderSitemapXml(origin, words, articles, decks = PUBLIC_DECKS) 
     { loc: `${origin}/tools/level-test/`, lastmod: today, priority: '0.9' },
     { loc: `${origin}/hsk/`, lastmod: today, priority: '0.8' },
     { loc: `${origin}/decks/`, lastmod: today, priority: '0.8' },
+    { loc: `${origin}/reading/`, lastmod: today, priority: '0.8' },
     { loc: `${origin}/journal/`, lastmod: today, priority: '0.8' },
   ];
+
+  for (const story of readings) {
+    urls.push({
+      loc: `${origin}/reading/${encodeURIComponent(story.slug)}/`,
+      lastmod: today,
+      priority: '0.7',
+    });
+  }
 
   for (const d of decks) {
     urls.push({
@@ -98,11 +108,11 @@ export function renderLlmsTxt(origin, stats, decks = PUBLIC_DECKS) {
   return [
     '# Лаоша (Laosha)',
     '',
-    '> Русскоязычная образовательная платформа для изучения китайского языка: проверенный словарь HSK 1–2 с пиньинем, озвучкой и примерами, бесплатные онлайн-инструменты (прописи PDF, конвертер пиньиня, тест уровня) и интерактивный тренажёр.',
+    '> Русскоязычная образовательная платформа для изучения китайского языка: проверенный словарь с пиньинем, озвучкой и примерами, бесплатные онлайн-инструменты (прописи PDF, конвертер пиньиня, тест уровня) и интерактивный тренажёр.',
     '',
     '## Ключевые разделы',
     `- [Главная и поиск](${origin}/): универсальный поиск по иероглифам, пиньиню и русскому переводу, иероглиф дня.`,
-    `- [Публичный словарь китайского](${origin}/dictionary/): ${stats.words} проверенных слов (HSK 1: ${stats.hsk1}, HSK 2: ${stats.hsk2}) с тонами, разбором по иероглифам и примерами.`,
+    `- [Публичный словарь китайского](${origin}/dictionary/): ${stats.words} проверенных слов (HSK 1: ${stats.hsk1}, HSK 2: ${stats.hsk2}${stats.hsk3 ? `, HSK 3: ${stats.hsk3}` : ''}${stats.extra ? `, полезные: ${stats.extra}` : ''}) с тонами, разбором по иероглифам и примерами.`,
     `- [Генератор прописей PDF](${origin}/tools/worksheets/): создание листов А4 с сетками 田字格 и 米字格 для печати.`,
     `- [Конвертер иероглифов в пиньинь](${origin}/tools/pinyin/): контекстная разбивка китайского текста на пиньинь с цветовой подсветкой тонов и озвучкой.`,
     `- [Экспресс-тест уровня китайского](${origin}/tools/level-test/): 8 вопросов за 1 минуту для оценки уровня HSK.`,

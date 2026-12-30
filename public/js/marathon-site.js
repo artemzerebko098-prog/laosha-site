@@ -248,6 +248,7 @@ if (root && wordsEl) {
       unique.push(w);
     }
     if (!unique.length) return '';
+    const hanzi = unique.map((w) => w.hanzi).join(' ');
     return `
       <div class="ms-missed">
         <strong>Слова к повторению (${unique.length})</strong>
@@ -258,10 +259,60 @@ if (root && wordsEl) {
               <div>
                 <strong>${esc(w.shortRu || w.ru)}</strong>
                 <em>${esc(w.pinyin)}</em>
+                ${w.slug ? `<a href="/go/web?startapp=word_${esc(w.slug)}&word=${encodeURIComponent(w.hanzi)}&pinyin=${encodeURIComponent(w.pinyin)}&ru=${encodeURIComponent(w.ru || '')}&slug=${encodeURIComponent(w.slug)}&from=marathon-miss" target="_blank" rel="noopener">Учить</a>` : ''}
               </div>
             </div>`).join('')}
         </div>
+        <div class="ms-btn-row">
+          <button class="btn btn-outline" type="button" data-ms-action="practice-missed">Повторить эти слова</button>
+          <a class="btn btn-outline" href="/tools/worksheets/?words=${encodeURIComponent(hanzi)}">Прописи</a>
+        </div>
+        <div class="article-quiz" id="ms-missed-quiz" hidden></div>
       </div>`;
+  }
+
+  function practiceMissed() {
+    const box = document.getElementById('ms-missed-quiz');
+    if (!box) return;
+    const unique = [];
+    const seen = new Set();
+    for (const w of session.missedWords) {
+      if (!w?.hanzi || seen.has(w.hanzi)) continue;
+      seen.add(w.hanzi);
+      unique.push(w);
+    }
+    if (unique.length < 2) {
+      box.hidden = false;
+      box.innerHTML = '<p class="muted">Для короткого повторения нужно хотя бы два слова. Можно открыть карточку или прописи.</p>';
+      return;
+    }
+    let idx = 0;
+    let score = 0;
+    const renderQ = () => {
+      if (idx >= unique.length) {
+        box.innerHTML = `<p>Повторение: ${score} из ${unique.length}.</p>`;
+        return;
+      }
+      const target = unique[idx];
+      const options = [target, ...unique.filter((w) => w.hanzi !== target.hanzi).slice(0, 2)]
+        .sort(() => Math.random() - 0.5);
+      box.hidden = false;
+      box.innerHTML = `
+        <p class="muted">Слово ${idx + 1} из ${unique.length}</p>
+        <div class="zh" style="font-size:2rem">${esc(target.hanzi)}</div>
+        <div class="daily-options">
+          ${options.map((opt, i) => `<button type="button" class="daily-opt" data-ms-practice="${i}">${esc(opt.shortRu || opt.ru)}</button>`).join('')}
+        </div>`;
+      box.querySelectorAll('[data-ms-practice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const chosen = options[Number(btn.getAttribute('data-ms-practice'))];
+          if (chosen.hanzi === target.hanzi) score += 1;
+          idx += 1;
+          renderQ();
+        });
+      });
+    };
+    renderQ();
   }
 
   function render() {
@@ -420,6 +471,7 @@ if (root && wordsEl) {
             </button>
             <button class="btn btn-outline" type="button" data-ms-action="back-hub">К карте уровней</button>
           </div>
+          <p class="channel-invite">Если хочется ещё одну фразу на сегодня — она выходит в <a href="https://max.ru/channel_Laosha_cn" target="_blank" rel="noopener" data-channel-place="marathon">канале в MAX</a>.</p>
           ${session.shareNotice ? `<p class="ms-notice">${esc(session.shareNotice)}</p>` : ''}
         </div>`;
       return;
@@ -449,6 +501,7 @@ if (root && wordsEl) {
           </button>
           <button class="btn btn-outline" type="button" data-ms-action="back-hub">К карте уровней</button>
         </div>
+        <p class="channel-invite">Разбор похожей ловушки часто появляется в <a href="https://max.ru/channel_Laosha_cn" target="_blank" rel="noopener" data-channel-place="marathon">канале в MAX</a>.</p>
         ${session.shareNotice ? `<p class="ms-notice">${esc(session.shareNotice)}</p>` : ''}
       </div>`;
   }
@@ -492,6 +545,8 @@ if (root && wordsEl) {
       session.screen = 'hub';
       session.shareNotice = '';
       render();
+    } else if (action === 'practice-missed') {
+      practiceMissed();
     } else if (action === 'share') {
       goal('marathon_share', { level: Number(actBtn.dataset.shareLevel) || currentWarriorStage(session.progress) });
       const stage = Number(actBtn.dataset.shareLevel) || currentWarriorStage(session.progress);

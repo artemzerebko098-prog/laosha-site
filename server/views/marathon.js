@@ -27,6 +27,7 @@ export function renderMarathonPage({
     hanzi: w.hanzi,
     pinyin: w.pinyin,
     ru: w.ru,
+    slug: w.slug || '',
     hsk: Number(w.hsk) || 1,
   }));
 

@@ -68,6 +68,13 @@ export function renderMarkdownLite(md) {
   return out.join('\n');
 }
 
+export const MAX_CHANNEL_URL = 'https://max.ru/channel_Laosha_cn';
+export const TELEGRAM_CHANNEL_URL = 'https://t.me/laosha_cn';
+
+export function renderMaxInvite({ place, text }) {
+  return `<p class="channel-invite">${esc(text)} <a href="${MAX_CHANNEL_URL}" target="_blank" rel="noopener" data-channel-place="${esc(place)}">Канал в MAX</a></p>`;
+}
+
 const yandexHead = `<meta name="yandex-verification" content="c9902b616c3292c5" />
 <meta name="yandex-verification" content="1c734cebc350c04d" />
 <!-- Yandex.Metrika counter -->
@@ -86,7 +93,7 @@ const yandexHead = `<meta name="yandex-verification" content="c9902b616c3292c5" 
 
 export function renderLayout({
   title,
-  description = 'Лаоша — словарь китайского HSK 1–2, генератор прописей PDF, конвертер пиньиня, тест уровня и тренажёр.',
+  description = 'Лаоша — словарь китайского, генератор прописей PDF, конвертер пиньиня, тест уровня и тренажёр.',
   activeNav = '',
   canonical = '',
   ogImage = '',
@@ -103,6 +110,7 @@ export function renderLayout({
     { key: 'marathon', href: '/marathon/', label: 'Марафон' },
     { key: 'tools', href: '/tools/', label: 'Инструменты' },
     { key: 'decks', href: '/decks/', label: 'Наборы' },
+    { key: 'reading', href: '/reading/', label: 'Чтение' },
     { key: 'journal', href: '/journal/', label: 'Журнал' },
   ];
 
@@ -187,7 +195,7 @@ export function renderLayout({
         <div class="footer-title">Разделы</div>
         <ul class="footer-links">
           <li><a href="/hsk/">Обучение и HSK 1–2</a></li>
-          <li><a href="/dictionary/">Словарь HSK 1–2</a></li>
+          <li><a href="/dictionary/">Словарь</a></li>
           <li><a href="/tools/worksheets/">Генератор прописей PDF</a></li>
           <li><a href="/tools/pinyin/">Конвертер пиньиня</a></li>
           <li><a href="/marathon/">Марафон китайского воина</a></li>
@@ -200,7 +208,10 @@ export function renderLayout({
           <li><a href="/decks/">Тематические наборы</a></li>
           <li><a href="/decks/first-trip-china/">Первая поездка в Китай</a></li>
           <li><a href="/decks/chinese-cafe/">В китайском кафе</a></li>
+          <li><a href="/reading/">Чтение HSK 1–2</a></li>
           <li><a href="/journal/">Журнал Лаоши</a></li>
+          <li><a href="/saved/">Сохранённые слова</a></li>
+          <li><a href="https://max.ru/channel_Laosha_cn" target="_blank" rel="noopener" data-channel-place="footer">Канал в MAX</a></li>
         </ul>
       </div>
       <div>

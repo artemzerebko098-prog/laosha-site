@@ -221,6 +221,7 @@ export function renderAdminPanel({
             <div class="controls-grid">
               <label class="checkbox-field"><input type="checkbox" name="verified" value="1"${w.verified ? ' checked' : ''} /><span>Проверено редакцией</span></label>
               <label class="checkbox-field"><input type="checkbox" name="published" value="1"${w.published ? ' checked' : ''} /><span>Опубликовано (попадает в sitemap.xml)</span></label>
+              <div class="field"><label>Показать не раньше (UTC, необязательно)</label><input type="datetime-local" name="publish_at" value="${esc((w.publish_at || '').slice(0, 16))}" /></div>
             </div>
             <div class="tool-actions">
               <button class="btn btn-primary" type="submit">${w.id ? 'Сохранить изменения' : 'Добавить слово'}</button>
@@ -305,6 +306,7 @@ export function renderAdminPanel({
               <div class="controls-grid">
                 <label class="checkbox-field"><input type="checkbox" name="verified" value="1"${a.verified ? ' checked' : ''} /><span>Проверено редакцией</span></label>
                 <label class="checkbox-field"><input type="checkbox" name="published" value="1"${a.published ? ' checked' : ''} /><span>Опубликовано</span></label>
+                <div class="field"><label>Показать не раньше (UTC, необязательно)</label><input type="datetime-local" name="publish_at" value="${esc((a.publish_at || '').slice(0, 16))}" /></div>
               </div>
               <div class="tool-actions">
                 <button class="btn btn-primary" type="submit">Сохранить статью</button>

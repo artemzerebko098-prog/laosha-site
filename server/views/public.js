@@ -1,6 +1,47 @@
-import { esc, formatRuDate, pluralRu, renderLayout, renderMarkdownLite } from './layout.js';
+import { esc, formatRuDate, pluralRu, renderLayout, renderMarkdownLite, renderMaxInvite } from './layout.js';
 import { pinyinPerCharacter } from '../../shared/pinyin.js';
 import { loadStrokeData } from '../strokes.js';
+
+function levelBadge(hsk) {
+  const n = Number(hsk) || 0;
+  if (n >= 4) return 'полезное';
+  return `HSK ${n}`;
+}
+
+function statsBreakdown(stats) {
+  const parts = [`HSK 1: ${stats.hsk1}`, `HSK 2: ${stats.hsk2}`];
+  if (stats.hsk3) parts.push(`HSK 3: ${stats.hsk3}`);
+  if (stats.extra) parts.push(`полезные: ${stats.extra}`);
+  return parts.join(' · ');
+}
+
+function annotateArticleHtml(html, annotate) {
+  if (typeof annotate !== 'function') return html;
+  return String(html || '').replace(/(<[^>]+>)|([^<]+)/g, (all, tag, text) => {
+    if (tag) return tag;
+    return annotate(text)
+      .map((part) => {
+        if (part.type !== 'word') return esc(part.text || '');
+        const attrs = ` class="zh-tap" data-zh="${esc(part.hanzi)}" data-py="${esc(part.pinyin)}" data-ru="${esc(part.ru)}" data-slug="${esc(part.slug || '')}"`;
+        if (part.slug) return `<a href="/dictionary/${encodeURIComponent(part.slug)}"${attrs}>${esc(part.hanzi)}</a>`;
+        return `<span${attrs}>${esc(part.hanzi)}</span>`;
+      })
+      .join('');
+  });
+}
+
+function collectArticleWords(article, annotate) {
+  if (typeof annotate !== 'function') return [];
+  const text = `${article.title}\n${article.excerpt}\n${article.body}`;
+  const seen = new Set();
+  const words = [];
+  for (const part of annotate(text)) {
+    if (part.type !== 'word' || !part.ru || seen.has(part.hanzi)) continue;
+    seen.add(part.hanzi);
+    words.push(part);
+  }
+  return words;
+}
 
 function wordJsonLd(origin, word) {
   return {
@@ -103,7 +144,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           </div>
 
           <div class="hero-stats-inline">
-            <span><strong>${stats.words}</strong> ${pluralRu(stats.words, 'проверенное слово', 'проверенных слова', 'проверенных слов')} HSK 1–2</span>
+            <span><strong>${stats.words}</strong> ${pluralRu(stats.words, 'проверенное слово', 'проверенных слова', 'проверенных слов')} · ${statsBreakdown(stats)}</span>
             <span class="dot-sep">·</span>
             <span><strong>38</strong> коротких уроков в приложении</span>
             <span class="dot-sep">·</span>
@@ -206,7 +247,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
           <a class="goal-card" href="/hsk/">
             <span class="pill pill-ink">HSK 1–2</span>
             <h3>Подготовка к HSK 1–2</h3>
-            <p>38 структурированных уроков, ${stats.words} ${pluralRu(stats.words, 'проверенное слово', 'проверенных слова', 'проверенных слов')}, прописи А4 и быстрый тест уровня.</p>
+            <p>38 структурированных уроков, ${stats.hsk12} ${pluralRu(stats.hsk12, 'слово', 'слова', 'слов')} HSK 1–2, прописи А4 и быстрый тест уровня.</p>
             <span class="tool-link">Смотреть программу HSK →</span>
           </a>
         </div>
@@ -347,7 +388,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
         <div class="section-head">
           <div>
             <div class="eyebrow">Публичная база</div>
-            <h2>Популярные слова из словаря HSK 1–2</h2>
+            <h2>Популярные слова из словаря</h2>
           </div>
           <a class="section-link" href="/dictionary/">Все ${stats.words} ${pluralRu(stats.words, 'слово', 'слова', 'слов')} →</a>
         </div>
@@ -357,7 +398,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
               (w) => `<a class="word-card" href="/dictionary/${encodeURIComponent(w.slug)}">
                 <div class="word-card-top">
                   <span class="word-hanzi zh">${esc(w.hanzi)}</span>
-                  <span class="badge-hsk">HSK ${w.hsk}</span>
+                  <span class="badge-hsk">${esc(levelBadge(w.hsk))}</span>
                 </div>
                 <div class="word-pinyin">${esc(w.pinyin)}</div>
                 <div class="word-ru">${esc(w.ru)}</div>
@@ -401,8 +442,8 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
             <p class="muted">Подписывайся там, где удобнее читать: публикуем живые китайские фразы, ловушки тонов и разборы иероглифов без воды.</p>
           </div>
           <div class="channels-actions">
-            <a class="btn btn-primary" href="https://t.me/laosha_cn" target="_blank" rel="noopener">Подписаться в Telegram</a>
-            <a class="btn btn-outline" href="https://max.ru/channel_Laosha_cn" target="_blank" rel="noopener">Подписаться в MAX</a>
+            <a class="btn btn-primary" href="https://t.me/laosha_cn" target="_blank" rel="noopener" data-channel-place="home">Подписаться в Telegram</a>
+            <a class="btn btn-outline" href="https://max.ru/channel_Laosha_cn" target="_blank" rel="noopener" data-channel-place="home">Подписаться в MAX</a>
           </div>
         </div>
       </div>
@@ -410,7 +451,7 @@ export function renderHomePage({ origin, settings, stats, daily, articles, featu
   `;
 
   return renderLayout({
-    title: 'Лаоша — словарь китайского HSK 1–2, прописи PDF и тренажёр',
+    title: 'Лаоша — словарь китайского, прописи PDF и тренажёр',
     description: settings.hero_subtitle,
     activeNav: 'home',
     canonical: `${origin}/`,
@@ -443,7 +484,7 @@ export function renderSearchPage({ origin, query, results }) {
                      (w) => `<a class="word-card" href="/dictionary/${encodeURIComponent(w.slug)}">
                        <div class="word-card-top">
                          <span class="word-hanzi zh">${esc(w.hanzi)}</span>
-                         <span class="badge-hsk">HSK ${w.hsk}</span>
+                         <span class="badge-hsk">${esc(levelBadge(w.hsk))}</span>
                        </div>
                        <div class="word-pinyin">${esc(w.pinyin)}</div>
                        <div class="word-ru">${esc(w.ru)}</div>
@@ -473,22 +514,25 @@ export function renderSearchPage({ origin, query, results }) {
   });
 }
 
-export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
+export function renderDictionaryIndex({ origin, words, total, hsk, extra = false, q, stats }) {
   const body = `
     <section class="page-head">
       <div class="container">
         <div class="eyebrow">Открытая база слов</div>
         <h1>Словарь китайского языка</h1>
-        <p class="page-lead">Проверенные карточки HSK 1–2: тоны, разбор по иероглифам, озвучка и живые примеры.</p>
+        <p class="page-lead">Проверенные карточки: тоны, разбор по иероглифам, озвучка и живые примеры. ${statsBreakdown(stats)}.</p>
 
         <div class="filter-bar">
           <div class="filter-pills">
-            <a class="pill${!hsk ? ' is-active' : ''}" href="/dictionary/">Все (${stats.words})</a>
+            <a class="pill${!hsk && !extra ? ' is-active' : ''}" href="/dictionary/">Все (${stats.words})</a>
             <a class="pill${hsk === 1 ? ' is-active' : ''}" href="/dictionary/?hsk=1">HSK 1 (${stats.hsk1})</a>
             <a class="pill${hsk === 2 ? ' is-active' : ''}" href="/dictionary/?hsk=2">HSK 2 (${stats.hsk2})</a>
+            ${stats.hsk3 ? `<a class="pill${hsk === 3 ? ' is-active' : ''}" href="/dictionary/?hsk=3">HSK 3 (${stats.hsk3})</a>` : ''}
+            ${stats.extra ? `<a class="pill${extra ? ' is-active' : ''}" href="/dictionary/?extra=1">Полезные (${stats.extra})</a>` : ''}
           </div>
           <form class="inline-search" action="/dictionary/" method="GET">
             ${hsk ? `<input type="hidden" name="hsk" value="${hsk}" />` : ''}
+            ${extra ? '<input type="hidden" name="extra" value="1" />' : ''}
             <input type="search" name="q" value="${esc(q)}" placeholder="Фильтр по словам..." />
             <button class="btn btn-outline btn-sm" type="submit">Искать</button>
           </form>
@@ -505,7 +549,7 @@ export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
               (w) => `<a class="word-card" href="/dictionary/${encodeURIComponent(w.slug)}">
                 <div class="word-card-top">
                   <span class="word-hanzi zh">${esc(w.hanzi)}</span>
-                  <span class="badge-hsk">HSK ${w.hsk}</span>
+                  <span class="badge-hsk">${esc(levelBadge(w.hsk))}</span>
                 </div>
                 <div class="word-pinyin">${esc(w.pinyin)}</div>
                 <div class="word-ru">${esc(w.ru)}</div>
@@ -518,7 +562,7 @@ export function renderDictionaryIndex({ origin, words, total, hsk, q, stats }) {
   `;
 
   return renderLayout({
-    title: hsk ? `Словарь HSK ${hsk} — Лаоша` : 'Словарь китайского языка HSK 1–2 — Лаоша',
+    title: extra ? 'Полезные слова — словарь Лаоша' : hsk ? `Словарь HSK ${hsk} — Лаоша` : 'Словарь китайского языка — Лаоша',
     description: `${stats.words} ${pluralRu(stats.words, 'китайское слово', 'китайских слова', 'китайских слов')} с пиньинем, озвучкой и примерами предложений.`,
     activeNav: 'dictionary',
     canonical: `${origin}/dictionary/`,
@@ -622,10 +666,10 @@ function renderStrokeLab(chars, perChar, word) {
           </section>`;
 }
 
-export function renderWordPage({ origin, word, related }) {
+export function renderWordPage({ origin, word, related, breakdown = [], connected = [] }) {
   const chars = [...word.hanzi].filter((ch) => /\p{Script=Han}/u.test(ch));
   const perChar = pinyinPerCharacter(word.hanzi, word.pinyin);
-  const directAnswer = `Китайское слово ${word.hanzi} (${word.pinyin}) переводится на русский как «${word.ru}». Это ${word.pos} уровня HSK ${word.hsk}${
+  const directAnswer = `Китайское слово ${word.hanzi} (${word.pinyin}) переводится на русский как «${word.ru}». Это ${word.pos}, ${levelBadge(word.hsk)}${
     word.examples[0] ? `. Пример в живой речи: «${word.examples[0].zh}» (${word.examples[0].py}) — «${word.examples[0].ru}»` : ''
   }.`;
 
@@ -647,7 +691,7 @@ export function renderWordPage({ origin, word, related }) {
         <div class="word-hero-card">
           <div class="word-hero-main">
             <div class="word-badges">
-              <span class="badge-hsk">HSK ${word.hsk}</span>
+              <span class="badge-hsk">${esc(levelBadge(word.hsk))}</span>
               <span class="pill pill-ink">${esc(word.pos)}</span>
               ${word.verified ? '<span class="pill pill-green">✓ Проверено редакцией</span>' : ''}
             </div>
@@ -658,6 +702,7 @@ export function renderWordPage({ origin, word, related }) {
               <button class="btn-audio btn-audio-lg" type="button" data-speak="${esc(word.hanzi)}">▶ Произнести</button>
               <a class="btn btn-primary" href="/go/web?${wordDeepQuery}&from=word-${encodeURIComponent(word.slug)}" target="_blank" rel="noopener">Учить ${esc(word.hanzi)} в Лаоше</a>
               <a class="btn btn-outline" href="/tools/worksheets/?words=${encodeURIComponent(word.hanzi)}">Пропись PDF</a>
+              <button type="button" class="btn btn-outline" data-keep-word data-zh="${esc(word.hanzi)}" data-py="${esc(word.pinyin)}" data-ru="${esc(word.ru)}" data-slug="${esc(word.slug)}">Сохранить слово</button>
             </div>
           </div>
           <div class="word-hero-meta">
@@ -673,6 +718,43 @@ export function renderWordPage({ origin, word, related }) {
       <div class="container split-2-wide">
         <div>
           <h2>Разбор по иероглифам</h2>
+          ${
+            breakdown.length
+              ? `<div class="char-gloss-list">
+                  <p class="muted">Это состав слова по знакам, а не перевод целого слова.</p>
+                  <ul>
+                    ${breakdown
+                      .map(
+                        (row) => `<li>
+                          <span class="zh">${esc(row.char)}</span>
+                          <span>${esc(row.pinyin)}</span>
+                          <span>${esc(row.ru)}</span>
+                          ${row.slug ? `<a href="/dictionary/${encodeURIComponent(row.slug)}">карточка знака</a>` : ''}
+                        </li>`,
+                      )
+                      .join('')}
+                  </ul>
+                </div>`
+              : ''
+          }
+          ${
+            connected.length
+              ? `<div class="connected-words">
+                  <h3>Слова с теми же знаками</h3>
+                  <div class="related-list">
+                    ${connected
+                      .map(
+                        (r) => `<a class="related-item" href="/dictionary/${encodeURIComponent(r.slug)}">
+                          <span class="zh">${esc(r.hanzi)}</span>
+                          <span>${esc(r.pinyin)}</span>
+                          <span class="muted">${esc(r.ru)}</span>
+                        </a>`,
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
           <div class="char-breakdown">
             ${chars
               .map(
@@ -729,7 +811,7 @@ ${renderStrokeLab(chars, perChar, word)}
           ${
             related.length
               ? `<div class="sidebar-card">
-                  <h3>Похожие слова (HSK ${word.hsk})</h3>
+                  <h3>Похожие слова</h3>
                   <div class="related-list">
                     ${related
                       .map(
@@ -756,11 +838,11 @@ ${renderStrokeLab(chars, perChar, word)}
     canonical: `${origin}/dictionary/${encodeURIComponent(word.slug)}`,
     jsonLd: wordJsonLd(origin, word),
     body,
-    scripts: ['/js/strokes.js'],
+    scripts: ['/js/laosha-learn.js', '/js/strokes.js'],
   });
 }
 
-export function renderHskPage({ origin, stats, hsk1Sample, hsk2Sample }) {
+export function renderHskPage({ origin, stats, hsk1Sample, hsk2Sample, hsk3Sample = [] }) {
   const body = `
     <section class="page-head">
       <div class="container">
@@ -802,6 +884,21 @@ export function renderHskPage({ origin, stats, hsk1Sample, hsk2Sample }) {
           </div>
         </div>
       </div>
+      ${
+        stats.hsk3
+          ? `<div class="info-card" style="margin-top:1.2rem;">
+              <span class="badge-hsk">HSK 3 · ${stats.hsk3} ${pluralRu(stats.hsk3, 'слово', 'слова', 'слов')}</span>
+              <h2>Дополнительные слова</h2>
+              <p class="muted">Курс HSK 3 пока на паузе. Эти карточки уже есть в словаре — как полезная лексика, без обещания отдельной программы.</p>
+              <div class="mini-words">
+                ${hsk3Sample.map((w) => `<a class="mini-word" href="/dictionary/${encodeURIComponent(w.slug)}"><span class="zh">${esc(w.hanzi)}</span><span>${esc(w.ru)}</span></a>`).join('')}
+              </div>
+              <div class="card-footer-actions">
+                <a class="btn btn-outline btn-sm" href="/dictionary/?hsk=3">Все слова HSK 3</a>
+              </div>
+            </div>`
+          : ''
+      }
     </section>
   `;
 
@@ -849,7 +946,7 @@ export function renderDecksPage({ origin, decks }) {
                     (w) => `<a class="word-card" href="/dictionary/${encodeURIComponent(w.slug)}">
                       <div class="word-card-top">
                         <span class="word-hanzi zh">${esc(w.hanzi)}</span>
-                        <span class="badge-hsk">HSK ${w.hsk}</span>
+                        <span class="badge-hsk">${esc(levelBadge(w.hsk))}</span>
                       </div>
                       <div class="word-pinyin">${esc(w.pinyin)}</div>
                       <div class="word-ru">${esc(w.ru)}</div>
@@ -912,7 +1009,7 @@ export function renderDeckDetailPage({ origin, deck, otherDecks = [] }) {
                 <div class="word-pinyin">${esc(w.pinyin)}</div>
                 <div class="word-ru">${esc(w.ru)}</div>
                 <div class="word-card-foot">
-                  <span class="badge-hsk">HSK ${w.hsk}</span>
+                  <span class="badge-hsk">${esc(levelBadge(w.hsk))}</span>
                   <a class="tool-link" href="/dictionary/${encodeURIComponent(w.slug)}">Подробнее →</a>
                 </div>
               </div>`,
@@ -987,7 +1084,7 @@ export function renderJournalIndex({ origin, articles }) {
   });
 }
 
-export function renderArticlePage({ origin, article, otherArticles }) {
+export function renderArticlePage({ origin, article, otherArticles, annotate = null }) {
   const pack = article.slug.includes('tone')
     ? 'tones'
     : article.slug.includes('hanzi') || article.slug.includes('worksheet')
@@ -1010,9 +1107,47 @@ export function renderArticlePage({ origin, article, otherArticles }) {
           </div>
           <h1 class="article-title">${esc(article.title)}</h1>
           <p class="article-lead">${esc(article.excerpt)}</p>
-          <div class="prose">
-            ${renderMarkdownLite(article.body)}
+          <div class="prose" data-article-prose>
+            ${annotateArticleHtml(renderMarkdownLite(article.body), annotate)}
           </div>
+          ${(() => {
+            const words = collectArticleWords(article, annotate);
+            const payload = JSON.stringify(words.map((w) => ({ hanzi: w.hanzi, pinyin: w.pinyin, ru: w.ru, slug: w.slug || '' }))).replace(/</g, '\\u003c');
+            if (!words.length) {
+              return `<div class="article-practice" data-article-practice>
+                <h2>Слова из статьи</h2>
+                <p class="muted">В этом тексте пока мало слов с проверенным переводом. Можно спокойно читать дальше или открыть словарь.</p>
+                ${renderMaxInvite({ place: 'article', text: 'Вечером в канале бывает короткий квиз по таким же словам и ловушкам.' })}
+              </div>`;
+            }
+            return `<div class="article-practice" data-article-practice>
+              <h2>Слова из статьи</h2>
+              <p class="muted">Нажми на китайское слово в тексте — появятся пиньинь и перевод. Здесь можно сохранить слова, сделать прописи или пройти короткий квиз.</p>
+              <ul class="article-word-list">
+                ${words
+                  .map(
+                    (w) => `<li>
+                      <button type="button" class="btn-audio" data-speak="${esc(w.hanzi)}" aria-label="Послушать ${esc(w.hanzi)}">▶</button>
+                      <span class="zh">${esc(w.hanzi)}</span>
+                      <span>${esc(w.pinyin)}</span>
+                      <span>${esc(w.ru)}</span>
+                      ${w.slug ? `<a href="/dictionary/${encodeURIComponent(w.slug)}">карточка</a>` : ''}
+                      <button type="button" class="btn btn-outline btn-sm" data-keep-word data-zh="${esc(w.hanzi)}" data-py="${esc(w.pinyin)}" data-ru="${esc(w.ru)}" data-slug="${esc(w.slug || '')}">Сохранить</button>
+                      <a class="btn btn-outline btn-sm" href="/go/web?startapp=${encodeURIComponent(w.slug ? 'word_' + w.slug : 'custom')}&word=${encodeURIComponent(w.hanzi)}&pinyin=${encodeURIComponent(w.pinyin)}&ru=${encodeURIComponent(w.ru)}&slug=${encodeURIComponent(w.slug || '')}&from=article-word" target="_blank" rel="noopener">Учить</a>
+                    </li>`,
+                  )
+                  .join('')}
+              </ul>
+              <div class="tool-actions">
+                <a class="btn btn-outline" href="/tools/worksheets/?words=${encodeURIComponent(words.map((w) => w.hanzi).join(' '))}">Прописи из этих слов</a>
+                <button type="button" class="btn btn-outline" data-article-quiz>Короткий квиз</button>
+                <a class="btn btn-outline" href="/saved/">Сохранённые слова</a>
+              </div>
+              <div class="article-quiz" data-article-quiz-box hidden></div>
+              <script type="application/json" data-article-words>${payload}</script>
+              ${renderMaxInvite({ place: 'article', text: 'Если хочется ещё одну живую фразу или вечерний квиз — они выходят в канале.' })}
+            </div>`;
+          })()}
         </div>
 
         <aside class="word-sidebar">
@@ -1054,5 +1189,34 @@ export function renderArticlePage({ origin, article, otherArticles }) {
     canonical: `${origin}/journal/${encodeURIComponent(article.slug)}`,
     jsonLd: articleJsonLd(origin, article),
     body,
+    scripts: ['/js/laosha-learn.js'],
+  });
+}
+
+export function renderSavedPage({ origin }) {
+  const body = `
+    <section class="page-head">
+      <div class="container">
+        <nav class="breadcrumbs"><a href="/">Лаоша</a> / <span>Сохранённые слова</span></nav>
+        <h1>Сохранённые слова</h1>
+        <p class="page-lead">Список хранится только в этом браузере, без регистрации. Отсюда можно пройти квиз или распечатать прописи.</p>
+      </div>
+    </section>
+    <section class="section">
+      <div class="container">
+        <div id="saved-app" data-saved-app>
+          <p class="muted">Загружаем список…</p>
+        </div>
+      </div>
+    </section>
+  `;
+  return renderLayout({
+    title: 'Сохранённые слова — Лаоша',
+    description: 'Локальный список китайских слов: квиз и прописи без регистрации.',
+    activeNav: 'dictionary',
+    canonical: `${origin}/saved/`,
+    noindex: true,
+    body,
+    scripts: ['/js/laosha-learn.js', '/js/saved-words.js'],
   });
 }

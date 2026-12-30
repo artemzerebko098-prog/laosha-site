@@ -80,8 +80,8 @@ export function renderWorksheetsTool({ origin, initialWords = '你好 谢谢 茶
       <div class="container">
         <div class="tool-panel no-print" data-worksheets-app>
           <div class="field">
-            <label for="ws-input">Иероглифы для прописи (авторазбиение по 12 знаков на лист А4)</label>
-            <input id="ws-input" type="text" value="${esc(initialWords)}" placeholder="Например: 你好 谢谢 茶 水" />
+            <label for="ws-input">Слова для прописи: иероглифы, пиньинь или русский (до 12 знаков на лист А4, слова не рвутся между листами)</label>
+            <textarea id="ws-input" rows="3" placeholder="Например: чай, nihao, 水 или 你好 谢谢 茶">${esc(initialWords)}</textarea>
           </div>
           <div class="preset-row">
             <span class="muted">Быстрые наборы:</span>
@@ -116,6 +116,9 @@ export function renderWorksheetsTool({ origin, initialWords = '你好 谢谢 茶
               <span>Показывать перевод</span>
             </label>
           </div>
+
+          <div id="ws-recognize" class="ws-recognize" hidden></div>
+          <div id="ws-notice" class="alert" hidden></div>
 
           <div class="tool-actions">
             <button type="button" class="btn btn-primary" id="ws-print-btn">Печать / Сохранить PDF (А4)</button>
@@ -184,8 +187,8 @@ export function renderPinyinTool({ origin, initialText = '' }) {
       <div class="container">
         <div class="tool-panel" data-pinyin-app>
           <div class="field">
-            <label for="py-input">Китайский текст</label>
-            <textarea id="py-input" rows="3" placeholder="Вставь иероглифы, например: 你好！我去银行和重庆听音乐。">${esc(defaultText)}</textarea>
+            <label for="py-input">Иероглифы, пиньинь или русское слово</label>
+            <textarea id="py-input" rows="3" placeholder="Например: 你好！我去银行。 Или: банк, nihao, ma3">${esc(defaultText)}</textarea>
           </div>
           <div class="preset-row">
             <span class="muted">Примеры:</span>

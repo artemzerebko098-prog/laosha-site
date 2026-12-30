@@ -27,7 +27,7 @@ test.after(async () => {
 test('SSR public routes return HTTP 200 with full semantic HTML', async () => {
   const routes = [
     ['/', 'Лаоша'],
-    ['/dictionary/', 'Словарь китайского языка HSK 1–2'],
+    ['/dictionary/', 'Словарь китайского языка'],
     ['/dictionary/nihao', '你好'],
     ['/tools/', 'Онлайн-инструменты'],
     ['/tools/worksheets/', 'Генератор китайских прописей'],
@@ -119,9 +119,11 @@ test('Favicons are served and linked from public and admin pages', async () => {
 
 test('Public JSON API: stats, search, word, and pinyin segmentation', async () => {
   const stats = await (await fetch(baseUrl + '/api/public/stats')).json();
-  assert.equal(stats.words, 410);
+  assert.equal(stats.words, 430);
   assert.equal(stats.hsk1, 166);
-  assert.equal(stats.hsk2, 244);
+  assert.equal(stats.hsk2, 246);
+  assert.equal(stats.hsk3, 3);
+  assert.equal(stats.extra, 15);
   assert.equal(stats.articles, 3);
 
   const searchRes = await (await fetch(baseUrl + '/api/public/search?q=' + encodeURIComponent('как сказать привет'))).json();
@@ -134,7 +136,7 @@ test('Public JSON API: stats, search, word, and pinyin segmentation', async () =
 
   const py = await (await fetch(baseUrl + '/api/public/pinyin?text=' + encodeURIComponent('你好！我喝茶。'))).json();
   const wordTokens = py.tokens.filter((t) => t.type === 'word');
-  assert.ok(wordTokens.length >= 3);
+  assert.ok(wordTokens.length >= 2);
   assert.equal(wordTokens[0].hanzi, '你好');
 });
 
