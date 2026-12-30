@@ -102,27 +102,53 @@
     } catch {}
   };
 
-  function renderRecognize() {
+  function flattenCandidates(item) {
+    if (!item || !item.candidates) return [];
+    if (item.candidates[0] && item.candidates[0].hanzi) return item.candidates;
+    return [].concat(...item.candidates);
+  }
+
+  function renderRecognize(ambiguous) {
     if (!recognizeEl) return;
-    if (!currentWords.length) {
+    const choices = ambiguous || [];
+    if (!currentWords.length && !choices.length) {
       recognizeEl.hidden = true;
       recognizeEl.innerHTML = '';
       return;
     }
     recognizeEl.hidden = false;
     recognizeEl.innerHTML =
-      '<h2>Распознанные слова</h2>' +
-      '<p class="muted">Проверь список до печати. Можно убрать слово или поправить перевод и пиньинь.</p>' +
-      currentWords
-        .map(
-          (w, i) =>
-            '<div class="ws-word-edit" data-ws-word="' + i + '">' +
-            '<span class="zh">' + escHtml(w.hanzi) + '</span>' +
-            '<input data-edit-py="' + i + '" value="' + escHtml(w.pinyin || '') + '" aria-label="Пиньинь" />' +
-            '<input data-edit-ru="' + i + '" value="' + escHtml(w.ru || '') + '" aria-label="Перевод" />' +
-            '<button type="button" class="btn btn-outline btn-sm" data-drop-word="' + i + '">Убрать</button>' +
-            '</div>',
-        )
+      (currentWords.length
+        ? '<h2>Распознанные слова</h2>' +
+          '<p class="muted">Проверь список до печати. Можно убрать слово или поправить перевод и пиньинь.</p>' +
+          currentWords
+            .map(
+              (w, i) =>
+                '<div class="ws-word-edit" data-ws-word="' + i + '">' +
+                '<span class="zh">' + escHtml(w.hanzi) + '</span>' +
+                '<input data-edit-py="' + i + '" value="' + escHtml(w.pinyin || '') + '" aria-label="Пиньинь" />' +
+                '<input data-edit-ru="' + i + '" value="' + escHtml(w.ru || '') + '" aria-label="Перевод" />' +
+                '<button type="button" class="btn btn-outline btn-sm" data-drop-word="' + i + '">Убрать</button>' +
+                '</div>',
+            )
+            .join('')
+        : '') +
+      choices
+        .map((item) => {
+          const flat = flattenCandidates(item);
+          return (
+            '<div class="ws-ambig"><p>Что имелось в виду в «' + escHtml(item.input) + '»?</p>' +
+            flat
+              .map(
+                (c) =>
+                  '<button type="button" class="chip-btn" data-pick-ambig="' + escHtml(c.hanzi) + '" data-py="' + escHtml(c.pinyin) + '" data-ru="' + escHtml(c.ru) + '">' +
+                  escHtml(c.hanzi + ' · ' + c.pinyin + ' · ' + c.ru) +
+                  '</button>',
+              )
+              .join('') +
+            '</div>'
+          );
+        })
         .join('');
   }
 
@@ -220,19 +246,7 @@
         }
       });
       currentWords = words;
-      renderRecognize();
-      if (data.ambiguous && data.ambiguous.length && recognizeEl) {
-        data.ambiguous.forEach((item) => {
-          const box = document.createElement('div');
-          box.className = 'ws-ambig';
-          const flat = Array.isArray(item.candidates) && item.candidates[0] && item.candidates[0].hanzi
-            ? item.candidates
-            : [].concat(...(item.candidates || []));
-          box.innerHTML = '<p>Что имелось в виду в «' + escHtml(item.input) + '»?</p>' +
-            flat.map((c, i) => '<button type="button" class="chip-btn" data-pick-ambig="' + escHtml(c.hanzi) + '" data-py="' + escHtml(c.pinyin) + '" data-ru="' + escHtml(c.ru) + '">' + escHtml(c.hanzi + ' · ' + c.pinyin + ' · ' + c.ru) + '</button>').join('');
-          recognizeEl.appendChild(box);
-        });
-      }
+      renderRecognize(data.ambiguous || []);
     } else {
       const hanziChars = [...raw].filter((ch) => /\p{Script=Han}/u.test(ch));
       currentWords = hanziChars.map((ch) => ({ hanzi: ch, pinyin: '', ru: '' }));
@@ -316,7 +330,7 @@
   [input, gridSelect, traceSelect, pinyinCheck, ruCheck].forEach((el) => {
     if (!el) return;
     el.addEventListener('input', schedule);
-    el.addEventListener('change', schedule);
+    if (el !== input) el.addEventListener('change', schedule);
   });
 
   if (recognizeEl) {
@@ -330,13 +344,25 @@
       }
       const pick = e.target.closest('[data-pick-ambig]');
       if (pick) {
+        e.preventDefault();
         currentWords.push({
           hanzi: pick.getAttribute('data-pick-ambig'),
           pinyin: pick.getAttribute('data-py') || '',
           ru: pick.getAttribute('data-ru') || '',
         });
+        const chosen = pick.getAttribute('data-pick-ambig') || '';
+        if (chosen) input.value = (input.value.trim() + ' ' + chosen).trim();
         pick.parentElement.remove();
-        renderRecognize();
+        const left = [...recognizeEl.querySelectorAll('.ws-ambig')].map((box) => ({
+          input: (box.querySelector('p')?.textContent || '').replace(/^Что имелось в виду в «|»\?$/g, ''),
+          candidates: [...box.querySelectorAll('[data-pick-ambig]')].map((btn) => ({
+            hanzi: btn.getAttribute('data-pick-ambig'),
+            pinyin: btn.getAttribute('data-py'),
+            ru: btn.getAttribute('data-ru'),
+          })),
+        }));
+        renderRecognize(left);
+        if (noticeEl && !left.length) noticeEl.hidden = true;
         paintSheets();
       }
     });

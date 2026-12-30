@@ -1,4 +1,5 @@
 import { PUBLIC_DECKS } from '../data/seed-content.js';
+import { readings } from '../data/readings.js';
 
 function escapeXml(str) {
   return String(str || '')
@@ -58,8 +59,17 @@ export function renderSitemapXml(origin, words, articles, decks = PUBLIC_DECKS) 
     { loc: `${origin}/tools/level-test/`, lastmod: today, priority: '0.9' },
     { loc: `${origin}/hsk/`, lastmod: today, priority: '0.8' },
     { loc: `${origin}/decks/`, lastmod: today, priority: '0.8' },
+    { loc: `${origin}/reading/`, lastmod: today, priority: '0.8' },
     { loc: `${origin}/journal/`, lastmod: today, priority: '0.8' },
   ];
+
+  for (const story of readings) {
+    urls.push({
+      loc: `${origin}/reading/${encodeURIComponent(story.slug)}/`,
+      lastmod: today,
+      priority: '0.7',
+    });
+  }
 
   for (const d of decks) {
     urls.push({

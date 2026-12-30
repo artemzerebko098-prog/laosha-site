@@ -104,6 +104,12 @@ export function createDb(dbPath) {
       db.exec("ALTER TABLE admin_auth ADD COLUMN username TEXT NOT NULL DEFAULT 'admin'");
     }
   } catch { /* ignore */ }
+  try {
+    const wordCols = db.prepare('PRAGMA table_info(words)').all().map((c) => c.name);
+    if (!wordCols.includes('publish_at')) db.exec('ALTER TABLE words ADD COLUMN publish_at TEXT');
+    const artCols = db.prepare('PRAGMA table_info(articles)').all().map((c) => c.name);
+    if (!artCols.includes('publish_at')) db.exec('ALTER TABLE articles ADD COLUMN publish_at TEXT');
+  } catch { /* ignore */ }
 
   seedIfEmpty(db);
 
@@ -119,6 +125,42 @@ export function createDb(dbPath) {
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+const LIVE_SQL = `(published = 1 AND (publish_at IS NULL OR publish_at = '' OR publish_at <= ?))`;
+
+export function normalizePublishAt(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const iso = raw.length === 16 ? `${raw}:00.000Z` : raw;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
+let publicCache = { stamp: '', words: null, articles: null, stats: null };
+
+export function invalidatePublicCache() {
+  publicCache = { stamp: '', words: null, articles: null, stats: null };
+}
+
+function currentStamp(db) {
+  const words = db.prepare('SELECT COUNT(*) AS c, MAX(updated_at) AS u FROM words').get();
+  const articles = db.prepare('SELECT COUNT(*) AS c, MAX(updated_at) AS u FROM articles').get();
+  return `${words.c}:${words.u || ''}:${articles.c}:${articles.u || ''}:${Math.floor(Date.now() / 30000)}`;
+}
+
+function loadPublicCache(db) {
+  const stamp = currentStamp(db);
+  if (publicCache.stamp === stamp && publicCache.words) return publicCache;
+  const now = nowIso();
+  publicCache = {
+    stamp,
+    words: db.prepare(`SELECT * FROM words WHERE ${LIVE_SQL} ORDER BY hsk ASC, id ASC`).all(now).map(hydrateWord),
+    articles: db.prepare(`SELECT * FROM articles WHERE ${LIVE_SQL} ORDER BY updated_at DESC, id DESC`).all(now),
+    stats: null,
+  };
+  return publicCache;
 }
 
 function seedIfEmpty(db) {
@@ -213,6 +255,7 @@ export function hydrateWord(row) {
     notes: row.notes || '',
     verified: Boolean(row.verified),
     published: Boolean(row.published),
+    publish_at: row.publish_at || '',
     updated_at: row.updated_at,
   };
 }
@@ -269,13 +312,8 @@ export function updateDailyHanzi(db, data) {
 }
 
 export function getPublishedWords(db, { hsk = null, q = '', limit = 500, offset = 0 } = {}) {
-  let rows;
-  if (hsk) {
-    rows = db.prepare('SELECT * FROM words WHERE published = 1 AND hsk = ? ORDER BY hsk ASC, id ASC').all(Number(hsk));
-  } else {
-    rows = db.prepare('SELECT * FROM words WHERE published = 1 ORDER BY hsk ASC, id ASC').all();
-  }
-  let words = rows.map(hydrateWord);
+  let words = loadPublicCache(db).words;
+  if (hsk) words = words.filter((w) => Number(w.hsk) === Number(hsk));
   if (q && q.trim()) {
     words = searchWordsList(words, q.trim(), limit);
     return { total: words.length, words };
@@ -383,7 +421,7 @@ export function searchWordsList(words, query, limit = 24) {
 export function searchPublicWords(db, query, { limit = 24, logEmpty = false } = {}) {
   const q = String(query || '').trim();
   if (!q) return [];
-  const all = db.prepare('SELECT * FROM words WHERE published = 1').all().map(hydrateWord);
+  const all = loadPublicCache(db).words;
   const results = searchWordsList(all, q, limit);
   if (logEmpty && results.length === 0 && q.length >= 2 && q.length <= 120) {
     logEmptySearch(db, q);
@@ -405,10 +443,12 @@ export function logEmptySearch(db, query) {
 }
 
 export function getWordBySlug(db, slug, { includeUnpublished = false } = {}) {
-  const row = includeUnpublished
-    ? db.prepare('SELECT * FROM words WHERE slug = ?').get(slug)
-    : db.prepare('SELECT * FROM words WHERE slug = ? AND published = 1').get(slug);
-  return hydrateWord(row);
+  if (includeUnpublished) {
+    return hydrateWord(db.prepare('SELECT * FROM words WHERE slug = ?').get(slug));
+  }
+  const cached = loadPublicCache(db).words.find((w) => w.slug === slug);
+  if (cached) return cached;
+  return hydrateWord(db.prepare(`SELECT * FROM words WHERE slug = ? AND ${LIVE_SQL}`).get(slug, nowIso()));
 }
 
 export function makeUniqueSlug(db, baseRaw, excludeId = null) {
@@ -434,6 +474,7 @@ export function upsertWord(db, data) {
   const notes = String(data.notes || '').trim();
   const verified = data.verified ? 1 : 0;
   const published = data.published ? 1 : 0;
+  const publishAt = normalizePublishAt(data.publish_at);
   const examples = Array.isArray(data.examples) ? data.examples : [];
   const plain = plainPinyin(pinyin);
 
@@ -445,30 +486,31 @@ export function upsertWord(db, data) {
     db.prepare(`
       UPDATE words
       SET slug = ?, hanzi = ?, pinyin = ?, plain_pinyin = ?, ru = ?, hsk = ?, pos = ?,
-          examples_json = ?, notes = ?, verified = ?, published = ?, updated_at = ?
+          examples_json = ?, notes = ?, verified = ?, published = ?, publish_at = ?, updated_at = ?
       WHERE id = ?
-    `).run(slug, hanzi, pinyin, plain, ru, hsk, pos, JSON.stringify(examples), notes, verified, published, now, id);
+    `).run(slug, hanzi, pinyin, plain, ru, hsk, pos, JSON.stringify(examples), notes, verified, published, publishAt, now, id);
+    invalidatePublicCache();
     return hydrateWord(db.prepare('SELECT * FROM words WHERE id = ?').get(id));
   } else {
     const slug = makeUniqueSlug(db, data.slug || pinyin);
     const res = db.prepare(`
-      INSERT INTO words (slug, hanzi, pinyin, plain_pinyin, ru, hsk, pos, examples_json, notes, verified, published, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(slug, hanzi, pinyin, plain, ru, hsk, pos, JSON.stringify(examples), notes, verified, published, now);
+      INSERT INTO words (slug, hanzi, pinyin, plain_pinyin, ru, hsk, pos, examples_json, notes, verified, published, publish_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(slug, hanzi, pinyin, plain, ru, hsk, pos, JSON.stringify(examples), notes, verified, published, publishAt, now);
+    invalidatePublicCache();
     return hydrateWord(db.prepare('SELECT * FROM words WHERE id = ?').get(res.lastInsertRowid));
   }
 }
 
 export function getArticles(db, { onlyPublished = true } = {}) {
   return onlyPublished
-    ? db.prepare('SELECT * FROM articles WHERE published = 1 ORDER BY updated_at DESC, id DESC').all()
+    ? loadPublicCache(db).articles
     : db.prepare('SELECT * FROM articles ORDER BY updated_at DESC, id DESC').all();
 }
 
 export function getArticleBySlug(db, slug, { includeUnpublished = false } = {}) {
-  return includeUnpublished
-    ? db.prepare('SELECT * FROM articles WHERE slug = ?').get(slug)
-    : db.prepare('SELECT * FROM articles WHERE slug = ? AND published = 1').get(slug);
+  if (includeUnpublished) return db.prepare('SELECT * FROM articles WHERE slug = ?').get(slug);
+  return loadPublicCache(db).articles.find((a) => a.slug === slug) || null;
 }
 
 export function upsertArticle(db, data) {
@@ -480,6 +522,7 @@ export function upsertArticle(db, data) {
   const read_minutes = Math.max(1, Number(data.read_minutes) || 3);
   const verified = data.verified ? 1 : 0;
   const published = data.published ? 1 : 0;
+  const publishAt = normalizePublishAt(data.publish_at);
   if (!title || !body) throw new Error('Заполните заголовок и текст статьи');
 
   const rawSlug = String(data.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') || ('article-' + Date.now().toString(36));
@@ -488,15 +531,17 @@ export function upsertArticle(db, data) {
     const id = Number(data.id);
     db.prepare(`
       UPDATE articles
-      SET slug = ?, title = ?, excerpt = ?, body = ?, tag = ?, read_minutes = ?, verified = ?, published = ?, updated_at = ?
+      SET slug = ?, title = ?, excerpt = ?, body = ?, tag = ?, read_minutes = ?, verified = ?, published = ?, publish_at = ?, updated_at = ?
       WHERE id = ?
-    `).run(rawSlug, title, excerpt, body, tag, read_minutes, verified, published, now, id);
+    `).run(rawSlug, title, excerpt, body, tag, read_minutes, verified, published, publishAt, now, id);
+    invalidatePublicCache();
     return db.prepare('SELECT * FROM articles WHERE id = ?').get(id);
   } else {
     const res = db.prepare(`
-      INSERT INTO articles (slug, title, excerpt, body, tag, read_minutes, verified, published, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(rawSlug, title, excerpt, body, tag, read_minutes, verified, published, now);
+      INSERT INTO articles (slug, title, excerpt, body, tag, read_minutes, verified, published, publish_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(rawSlug, title, excerpt, body, tag, read_minutes, verified, published, publishAt, now);
+    invalidatePublicCache();
     return db.prepare('SELECT * FROM articles WHERE id = ?').get(res.lastInsertRowid);
   }
 }
@@ -539,13 +584,16 @@ export function recordAppClick(db, channel, sourcePath = '/') {
 }
 
 export function getPublicStats(db) {
-  const words = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1').get().c;
-  const hsk1 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 1').get().c;
-  const hsk2 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 2').get().c;
-  const hsk3 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 3').get().c;
-  const extra = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk >= 4').get().c;
-  const articles = db.prepare('SELECT COUNT(*) AS c FROM articles WHERE published = 1').get().c;
-  return { words, hsk1, hsk2, hsk3, extra, hsk12: hsk1 + hsk2, articles, tools: 3, decks: 4 };
+  const cache = loadPublicCache(db);
+  if (cache.stats) return cache.stats;
+  const words = cache.words.length;
+  const hsk1 = cache.words.filter((w) => w.hsk === 1).length;
+  const hsk2 = cache.words.filter((w) => w.hsk === 2).length;
+  const hsk3 = cache.words.filter((w) => w.hsk === 3).length;
+  const extra = cache.words.filter((w) => Number(w.hsk) >= 4).length;
+  const articles = cache.articles.length;
+  cache.stats = { words, hsk1, hsk2, hsk3, extra, hsk12: hsk1 + hsk2, articles, tools: 3, decks: 4 };
+  return cache.stats;
 }
 
 export function hskLabel(hsk) {
@@ -557,8 +605,7 @@ export function hskLabel(hsk) {
 }
 
 export function publishedWordStamp(db) {
-  const row = db.prepare('SELECT COUNT(*) AS c, MAX(updated_at) AS u FROM words WHERE published = 1').get();
-  return `${row.c}:${row.u || ''}`;
+  return currentStamp(db);
 }
 
 export function getAdminDashboard(db) {

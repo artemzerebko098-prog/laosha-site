@@ -110,6 +110,7 @@ export function renderLayout({
     { key: 'marathon', href: '/marathon/', label: 'Марафон' },
     { key: 'tools', href: '/tools/', label: 'Инструменты' },
     { key: 'decks', href: '/decks/', label: 'Наборы' },
+    { key: 'reading', href: '/reading/', label: 'Чтение' },
     { key: 'journal', href: '/journal/', label: 'Журнал' },
   ];
 
@@ -207,6 +208,7 @@ export function renderLayout({
           <li><a href="/decks/">Тематические наборы</a></li>
           <li><a href="/decks/first-trip-china/">Первая поездка в Китай</a></li>
           <li><a href="/decks/chinese-cafe/">В китайском кафе</a></li>
+          <li><a href="/reading/">Чтение HSK 1–2</a></li>
           <li><a href="/journal/">Журнал Лаоши</a></li>
           <li><a href="/saved/">Сохранённые слова</a></li>
           <li><a href="https://max.ru/channel_Laosha_cn" target="_blank" rel="noopener" data-channel-place="footer">Канал в MAX</a></li>

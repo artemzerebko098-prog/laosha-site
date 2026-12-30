@@ -59,6 +59,8 @@ import {
   renderWorksheetsTool,
 } from './views/tools.js';
 import { renderAdminLogin, renderAdminPanel, renderAdminSetup } from './views/admin.js';
+import { readings } from '../data/readings.js';
+import { renderReadingIndex, renderReadingStory } from './views/reading.js';
 import { PUBLIC_DECKS } from '../data/seed-content.js';
 import { MASCOTS } from './mascots.js';
 import { MARATHON_ART } from './marathon-art.js';
@@ -639,6 +641,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
             notes: form.notes || '',
             verified: form.verified === '1' ? 1 : 0,
             published: form.published === '1' ? 1 : 0,
+            publish_at: form.publish_at || '',
           });
           redirect(res, '/admin?tab=words&flash=word_saved');
           return;
@@ -670,6 +673,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
             read_minutes: Number(form.read_minutes) || 4,
             verified: form.verified === '1' ? 1 : 0,
             published: form.published === '1' ? 1 : 0,
+            publish_at: form.publish_at || '',
           });
           redirect(res, '/admin?tab=content&flash=article_saved');
           return;
@@ -842,10 +846,9 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
           return;
         }
         recordPageview(db, `/dictionary/${word.slug}`);
-        const related = db
-          .prepare('SELECT * FROM words WHERE published = 1 AND hsk = ? AND id != ? ORDER BY RANDOM() LIMIT 6')
-          .all(word.hsk, word.id)
-          .map(hydrateWord);
+        const related = getPublishedWords(db, { hsk: word.hsk, limit: 80 }).words
+          .filter((w) => w.id !== word.id)
+          .slice(0, 6);
         const runtime = getRuntimeLexicon(db);
         sendHtml(res, 200, renderWordPage({
           origin,
@@ -948,6 +951,29 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         };
         const otherDecks = PUBLIC_DECKS.filter((d) => d.slug !== found.slug);
         sendHtml(res, 200, renderDeckDetailPage({ origin, deck, otherDecks }));
+        return;
+      }
+
+      if (req.method === 'GET' && (pathname === '/reading' || pathname === '/reading/')) {
+        recordPageview(db, '/reading/');
+        sendHtml(res, 200, renderReadingIndex({ origin }));
+        return;
+      }
+
+      if (req.method === 'GET' && pathname.startsWith('/reading/')) {
+        const slug = decodeURIComponent(pathname.slice('/reading/'.length)).replace(/\/$/, '');
+        const story = readings.find((r) => r.slug === slug);
+        if (!story) {
+          sendText(res, 404, 'Текст не найден');
+          return;
+        }
+        recordPageview(db, `/reading/${story.slug}/`);
+        const runtime = getRuntimeLexicon(db);
+        sendHtml(res, 200, renderReadingStory({
+          origin,
+          story,
+          annotate: (text) => annotateHanziRuns(text, runtime.index),
+        }));
         return;
       }
 

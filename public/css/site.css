@@ -2486,6 +2486,11 @@ a.py-token:hover {
 
 #ws-input { width: 100%; min-height: 4.5rem; resize: vertical; }
 
+.reading-body { max-width: 46rem; }
+.reading-zh { font-size: clamp(1.25rem, 4vw, 1.7rem); line-height: 2; margin: 0 0 1rem; }
+.reading-help { margin: 0.6rem 0; }
+.reading-py { color: var(--coral-text); font-weight: 600; }
+
 @media (max-width: 640px) {
   .ws-word-edit { grid-template-columns: auto 1fr; }
   .article-word-list li { align-items: flex-start; }

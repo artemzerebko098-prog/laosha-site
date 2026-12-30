@@ -4,7 +4,10 @@
   function readSaved() {
     try {
       const raw = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-      return Array.isArray(raw) ? raw.filter((w) => w && w.hanzi) : [];
+      const current = Array.isArray(raw) ? raw.filter((w) => w && w.hanzi) : [];
+      if (current.length) return current;
+      const legacy = JSON.parse(localStorage.getItem('laosha.reading.v1') || '[]');
+      return Array.isArray(legacy) ? legacy.filter((w) => w && w.hanzi) : [];
     } catch {
       return [];
     }
@@ -97,6 +100,10 @@
     }
 
     if (!e.target.closest('.zh-pop')) closePop();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closePop();
   });
 
   function buildQuiz(words, box) {
