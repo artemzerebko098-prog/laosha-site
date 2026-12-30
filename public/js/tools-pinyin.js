@@ -18,7 +18,6 @@
     } catch {}
   };
 
-  // One pinyin_convert goal per distinct text, after the user pauses typing.
   function scheduleConvertGoal() {
     clearTimeout(goalTimer);
     goalTimer = setTimeout(() => {
@@ -39,10 +38,26 @@
       .replace(/"/g, '&quot;');
   }
 
+  function renderWordCards(words) {
+    return (words || [])
+      .map((w) => {
+        const tag = w.slug ? 'a' : 'span';
+        const href = w.slug ? ' href="/dictionary/' + encodeURIComponent(w.slug) + '"' : '';
+        return (
+          '<' + tag + ' class="py-token"' + href + '>' +
+          '<span class="py-token-py">' + escHtml(w.pinyin || '') + '</span>' +
+          '<span class="py-token-zh zh">' + escHtml(w.hanzi || '') + '</span>' +
+          (w.ru ? '<span class="py-token-ru">' + escHtml(w.ru) + '</span>' : '') +
+          '</' + tag + '>'
+        );
+      })
+      .join('');
+  }
+
   async function convert() {
     const text = input.value.trim();
     if (!text) {
-      tokensEl.innerHTML = '<span class="muted">Введи китайский текст выше.</span>';
+      tokensEl.innerHTML = '<span class="muted">Введи иероглифы, пиньинь или русское слово.</span>';
       plainEl.textContent = '';
       if (warnEl) warnEl.hidden = true;
       lastPlain = '';
@@ -52,6 +67,47 @@
       const res = await fetch('/api/public/pinyin?text=' + encodeURIComponent(text));
       const data = await res.json();
       const useColors = colorsCheck.checked;
+      const rec = data.recognition || {};
+
+      if (data.kind === 'ru' || data.kind === 'pinyin') {
+        const words = rec.words || [];
+        const amb = rec.ambiguous || [];
+        if (amb.length) {
+          tokensEl.innerHTML = amb
+            .map((item) => {
+              const flat = Array.isArray(item.candidates) && item.candidates[0] && item.candidates[0].hanzi
+                ? item.candidates
+                : [].concat(...(item.candidates || []));
+              return '<div class="ws-ambig"><p>Для «' + escHtml(item.input) + '» есть несколько вариантов:</p>' + renderWordCards(flat) + '</div>';
+            })
+            .join('');
+          lastPlain = data.marked || data.plain || '';
+          plainEl.textContent = lastPlain;
+        } else if (words.length) {
+          tokensEl.innerHTML = renderWordCards(words);
+          lastPlain = words.map((w) => w.pinyin).join(' ');
+          plainEl.textContent = data.kind === 'pinyin' ? (data.marked || lastPlain) : lastPlain;
+        } else {
+          tokensEl.innerHTML = '<span class="muted">Не нашли китайское соответствие. Проверь написание или открой словарь.</span>';
+          lastPlain = data.marked || '';
+          plainEl.textContent = lastPlain;
+        }
+        if (warnEl) {
+          if (rec.unrecognized && rec.unrecognized.length) {
+            warnEl.hidden = false;
+            warnEl.textContent = 'Не распознали: ' + rec.unrecognized.join(', ');
+          } else warnEl.hidden = true;
+        }
+        return;
+      }
+
+      if (data.kind === 'unknown') {
+        tokensEl.innerHTML = '<span class="muted">' + escHtml(data.message || 'Не получилось разобрать этот ввод.') + '</span>';
+        plainEl.textContent = '';
+        lastPlain = '';
+        return;
+      }
+
       const plainParts = [];
       const unknownChars = [];
 
@@ -96,8 +152,12 @@
       plainEl.textContent = lastPlain;
 
       if (warnEl) {
+        const missing = (data.tokens || []).filter((t) => t.type === 'word' && t.hanzi && t.hanzi.length > 1 && !t.ru).map((t) => t.hanzi);
         if (unknownChars.length > 0) {
           warnEl.textContent = 'Не удалось определить пиньинь для редких знаков: ' + [...new Set(unknownChars)].join(', ') + '. Проверь написание.';
+          warnEl.hidden = false;
+        } else if (missing.length) {
+          warnEl.textContent = 'Для некоторых слов нет проверенного перевода: ' + missing.join(', ') + '.';
           warnEl.hidden = false;
         } else {
           warnEl.hidden = true;

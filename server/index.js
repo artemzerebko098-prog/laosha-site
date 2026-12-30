@@ -4,6 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pinyin as pinyinPro } from 'pinyin-pro';
 import QRCode from 'qrcode';
+import { numberedToMarked, splitPinyinSyllables } from '../shared/pinyin.js';
+import { annotateHanziRuns, detectInputKind, recognizeText, segmentHanzi } from '../shared/recognize.js';
+import { characterBreakdown, relatedByCharacter } from '../shared/dict-graph.js';
+import { getRuntimeLexicon } from './lexicon.js';
 import {
   createDb,
   getAdminDashboard,
@@ -44,6 +48,7 @@ import {
   renderHomePage,
   renderHskPage,
   renderJournalIndex,
+  renderSavedPage,
   renderSearchPage,
   renderWordPage,
 } from './views/public.js';
@@ -153,26 +158,36 @@ function buildDeepLinkUrl(channel, baseUrl, searchParams) {
   return u.toString();
 }
 
+function syllablesFromPinyin(pinyin, hanzi) {
+  const chars = [...String(hanzi || '')].filter((ch) => /\p{Script=Han}/u.test(ch));
+  const split = splitPinyinSyllables(pinyin);
+  if (split && split.length === chars.length) {
+    return split.map((py) => ({ py, tone: 0 }));
+  }
+  if (split && split.length === 1 && chars.length > 1) {
+    return split.map((py) => ({ py, tone: 0 }));
+  }
+  return String(pinyin || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((py) => ({ py, tone: 0 }));
+}
+
+function spacedPinyin(pinyin) {
+  const split = splitPinyinSyllables(pinyin);
+  const joined = split && split.length ? split.join(' ') : String(pinyin || '').trim();
+  return joined.toLowerCase();
+}
+
 export function segmentChineseText(db, text) {
   const cleanText = String(text || '').slice(0, 600);
   if (!cleanText.trim()) return { tokens: [], plain: '' };
 
-  const words = db.prepare('SELECT hanzi, pinyin, ru, slug, hsk FROM words WHERE published = 1').all();
-  const byHanzi = new Map();
-  let maxLen = 1;
-  for (const w of words) {
-    if (!byHanzi.has(w.hanzi)) byHanzi.set(w.hanzi, w);
-    const len = [...w.hanzi].length;
-    if (len > maxLen) maxLen = len;
-  }
-
-  // Full context-aware pinyin-pro analysis across the entire string (resolves polyphones like 银行, 重庆, 音乐, 睡觉)
+  const { index } = getRuntimeLexicon(db);
   const pyAll = pinyinPro(cleanText, { type: 'all', nonZh: 'spaced' });
   const chars = [...cleanText];
-
-  // Build aligned per-char pinyin info from pinyinPro
   const charMeta = [];
-  let cursor = 0;
   for (const item of pyAll) {
     const origChars = [...String(item.origin || '')];
     for (const oc of origChars) {
@@ -182,83 +197,79 @@ export function segmentChineseText(db, text) {
         py: item.pinyin || '',
         tone: Number(item.num) || 0,
       });
-      cursor += 1;
     }
   }
-  // Fallback safety if lengths ever differ
   const useMeta = charMeta.length === chars.length;
+  const recognized = segmentHanzi(cleanText, index);
 
   const tokens = [];
   const plainParts = [];
-  let i = 0;
-  while (i < chars.length) {
-    const ch = chars[i];
-    if (!/\p{Script=Han}/u.test(ch)) {
-      tokens.push({ type: 'punct', text: ch });
-      plainParts.push(ch);
-      i += 1;
+  let cursor = 0;
+  for (const tok of recognized) {
+    if (tok.type === 'punct') {
+      tokens.push({ type: 'punct', text: tok.text });
+      plainParts.push(tok.text);
+      cursor += [...String(tok.text || '')].length;
       continue;
     }
 
-    // Try dictionary match for Russian translation & link, while keeping pinyin-pro's context-aware tones!
-    let matched = null;
-    const limit = Math.min(maxLen, chars.length - i);
-    for (let len = limit; len >= 1; len -= 1) {
-      const slice = chars.slice(i, i + len).join('');
-      if (byHanzi.has(slice)) {
-        matched = byHanzi.get(slice);
-        break;
-      }
+    const hanzi = tok.hanzi;
+    const spanLen = [...hanzi].length;
+    const matched = tok.type === 'word' ? tok : null;
+    let pinyin = matched && matched.pinyin ? matched.pinyin : '';
+    let syls = pinyin ? syllablesFromPinyin(pinyin, hanzi) : [];
+
+    if (!pinyin || (hanzi.length > 1 && matched && matched.pinyin && /儿$/.test(hanzi) && matched.pinyin)) {
+      // keep dictionary/lexicon pinyin for matched words, including erhua like 这儿
     }
 
-    const spanLen = matched ? [...matched.hanzi].length : 1;
-    const hanziSlice = chars.slice(i, i + spanLen).join('');
-    const syls = [];
-    let hasUnknown = false;
-
-    for (let k = 0; k < spanLen; k += 1) {
-      const m = useMeta ? charMeta[i + k] : null;
-      if (m && m.py) {
-        syls.push({ py: m.py, tone: m.tone });
-      } else {
-        const single = pinyinPro(chars[i + k], { type: 'all' })[0];
-        if (single && single.pinyin) {
-          syls.push({ py: single.pinyin, tone: Number(single.num) || 0 });
-        } else {
-          hasUnknown = true;
-          syls.push({ py: '—', tone: 0 });
+    if (!matched || !matched.pinyin) {
+      syls = [];
+      for (let k = 0; k < spanLen; k += 1) {
+        const m = useMeta ? charMeta[cursor + k] : null;
+        if (m && m.py) syls.push({ py: m.py, tone: m.tone });
+        else {
+          const single = pinyinPro(chars[cursor + k], { type: 'all' })[0];
+          syls.push({ py: (single && single.pinyin) || '—', tone: Number(single && single.num) || 0 });
         }
       }
+      pinyin = syls.map((s) => s.py).join(' ');
+    } else if (!syls.length || (syls.length !== spanLen && !/儿$/.test(hanzi))) {
+      syls = [];
+      for (let k = 0; k < spanLen; k += 1) {
+        const m = useMeta ? charMeta[cursor + k] : null;
+        syls.push({ py: (m && m.py) || '—', tone: (m && m.tone) || 0 });
+      }
     }
 
-    const pyJoined = syls.map((s) => s.py).join(' ');
     const tones = syls.map((s) => s.tone);
+    const displayPy = matched && matched.pinyin ? matched.pinyin : pinyin;
+    const plainPy = matched && matched.pinyin ? spacedPinyin(matched.pinyin) : pinyin;
 
-    if (hasUnknown && !matched) {
+    if (!matched) {
       tokens.push({
         type: 'unknown',
-        hanzi: hanziSlice,
-        pinyin: '—',
+        hanzi,
+        pinyin: displayPy || '—',
         syllables: syls,
-        tones: [0],
+        tones,
         ru: '',
       });
-      plainParts.push(hanziSlice);
+      plainParts.push(plainPy || hanzi);
     } else {
       tokens.push({
         type: 'word',
-        hanzi: hanziSlice,
-        pinyin: pyJoined,
-        syllables: syls,
+        hanzi,
+        pinyin: displayPy,
+        syllables: syls.length ? syls : [{ py: displayPy, tone: 0 }],
         tones,
-        ru: matched ? matched.ru : '',
-        slug: matched ? matched.slug : '',
-        hsk: matched ? matched.hsk : null,
+        ru: matched.ru || '',
+        slug: matched.slug || '',
+        hsk: matched.hsk,
       });
-      plainParts.push(pyJoined);
+      plainParts.push(plainPy);
     }
-
-    i += spanLen;
+    cursor += spanLen;
   }
 
   const plain = plainParts
@@ -268,6 +279,45 @@ export function segmentChineseText(db, text) {
     .trim();
 
   return { tokens, plain };
+}
+
+export function convertAnyText(db, text) {
+  const raw = String(text || '').slice(0, 600);
+  const kind = detectInputKind(raw);
+  const { index } = getRuntimeLexicon(db);
+  if (!raw.trim()) return { kind: 'empty', text: raw, tokens: [], plain: '', recognition: null };
+
+  if (kind === 'zh' || (kind === 'mixed' && /\p{Script=Han}/u.test(raw))) {
+    const segmented = segmentChineseText(db, raw);
+    return { kind: kind === 'mixed' ? 'mixed' : 'zh', text: raw, ...segmented, recognition: recognizeText(raw, index) };
+  }
+
+  if (kind === 'pinyin') {
+    const marked = numberedToMarked(raw) || raw;
+    const recognition = recognizeText(raw, index);
+    return {
+      kind: 'pinyin',
+      text: raw,
+      marked,
+      tokens: [],
+      plain: marked,
+      recognition,
+    };
+  }
+
+  if (kind === 'ru') {
+    const recognition = recognizeText(raw, index);
+    return { kind: 'ru', text: raw, tokens: [], plain: '', recognition };
+  }
+
+  return {
+    kind: 'unknown',
+    text: raw,
+    tokens: [],
+    plain: '',
+    recognition: recognizeText(raw, index),
+    message: 'Не получилось понять, это иероглифы, пиньинь или русский. Попробуй написать слово иначе.',
+  };
 }
 
 export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
@@ -457,8 +507,22 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       }
       if (req.method === 'GET' && pathname === '/api/public/pinyin') {
         const text = url.searchParams.get('text') || '';
-        const { tokens, plain } = segmentChineseText(db, text);
-        sendJson(res, 200, { text, tokens, plain });
+        const converted = convertAnyText(db, text);
+        sendJson(res, 200, {
+          text,
+          tokens: converted.tokens || [],
+          plain: converted.plain || '',
+          kind: converted.kind,
+          marked: converted.marked || '',
+          recognition: converted.recognition || null,
+          message: converted.message || '',
+        });
+        return;
+      }
+      if (req.method === 'GET' && pathname === '/api/public/recognize') {
+        const text = url.searchParams.get('text') || '';
+        const { index } = getRuntimeLexicon(db);
+        sendJson(res, 200, { text, ...recognizeText(text, index) });
         return;
       }
 
@@ -746,7 +810,8 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
 
       if (req.method === 'GET' && (pathname === '/dictionary' || pathname === '/dictionary/')) {
         recordPageview(db, '/dictionary/');
-        const hskParam = Number(url.searchParams.get('hsk')) || null;
+        const extra = url.searchParams.get('extra') === '1';
+        const hskParam = extra ? null : Number(url.searchParams.get('hsk')) || null;
         const q = (url.searchParams.get('q') || '').trim();
         const stats = getPublicStats(db);
         let words;
@@ -754,13 +819,18 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         if (q) {
           words = searchPublicWords(db, q, { limit: 80, logEmpty: true });
           if (hskParam) words = words.filter((w) => w.hsk === hskParam);
+          if (extra) words = words.filter((w) => Number(w.hsk) >= 4);
+          total = words.length;
+        } else if (extra) {
+          const data = getPublishedWords(db, { limit: 500 });
+          words = data.words.filter((w) => Number(w.hsk) >= 4);
           total = words.length;
         } else {
           const data = getPublishedWords(db, { hsk: hskParam, limit: 500 });
           words = data.words;
           total = data.total;
         }
-        sendHtml(res, 200, renderDictionaryIndex({ origin, words, total, hsk: hskParam, q, stats }));
+        sendHtml(res, 200, renderDictionaryIndex({ origin, words, total, hsk: hskParam, extra, q, stats }));
         return;
       }
 
@@ -776,16 +846,26 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
           .prepare('SELECT * FROM words WHERE published = 1 AND hsk = ? AND id != ? ORDER BY RANDOM() LIMIT 6')
           .all(word.hsk, word.id)
           .map(hydrateWord);
-        sendHtml(res, 200, renderWordPage({ origin, word, related }));
+        const runtime = getRuntimeLexicon(db);
+        sendHtml(res, 200, renderWordPage({
+          origin,
+          word,
+          related,
+          breakdown: characterBreakdown(word, runtime.graph),
+          connected: relatedByCharacter(word, runtime.graph, { limit: 8 }),
+        }));
         return;
       }
 
-      if (req.method === 'GET' && pathname === '/shared/marathon.js') {
-        const sharedFile = path.resolve(__dirname, '../shared/marathon.js');
-        if (fs.existsSync(sharedFile)) {
-          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
-          fs.createReadStream(sharedFile).pipe(res);
-          return;
+      if (req.method === 'GET' && pathname.startsWith('/shared/') && pathname.endsWith('.js')) {
+        const name = pathname.slice('/shared/'.length);
+        if (/^[a-z0-9._-]+\.js$/i.test(name)) {
+          const sharedFile = path.resolve(__dirname, '../shared', name);
+          if (sharedFile.startsWith(path.resolve(__dirname, '../shared')) && fs.existsSync(sharedFile)) {
+            res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+            fs.createReadStream(sharedFile).pipe(res);
+            return;
+          }
         }
       }
 
@@ -839,7 +919,8 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         const stats = getPublicStats(db);
         const hsk1Sample = getPublishedWords(db, { hsk: 1, limit: 8 }).words;
         const hsk2Sample = getPublishedWords(db, { hsk: 2, limit: 8 }).words;
-        sendHtml(res, 200, renderHskPage({ origin, stats, hsk1Sample, hsk2Sample }));
+        const hsk3Sample = getPublishedWords(db, { hsk: 3, limit: 8 }).words;
+        sendHtml(res, 200, renderHskPage({ origin, stats, hsk1Sample, hsk2Sample, hsk3Sample }));
         return;
       }
 
@@ -886,7 +967,19 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
         }
         recordPageview(db, `/journal/${article.slug}`);
         const otherArticles = getArticles(db, { onlyPublished: true }).filter((a) => a.slug !== article.slug);
-        sendHtml(res, 200, renderArticlePage({ origin, article, otherArticles }));
+        const runtime = getRuntimeLexicon(db);
+        sendHtml(res, 200, renderArticlePage({
+          origin,
+          article,
+          otherArticles,
+          annotate: (text) => annotateHanziRuns(text, runtime.index),
+        }));
+        return;
+      }
+
+      if (req.method === 'GET' && (pathname === '/saved' || pathname === '/saved/')) {
+        recordPageview(db, '/saved/');
+        sendHtml(res, 200, renderSavedPage({ origin }));
         return;
       }
 

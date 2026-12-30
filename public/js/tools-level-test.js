@@ -73,14 +73,14 @@
     if (progress) progress.style.width = '100%';
     if (stepEl) stepEl.textContent = 'Тест завершён';
     if (catEl) catEl.textContent = 'Результат';
-    let level = 'Старт с нуля (до HSK 1)';
-    let advice = 'Самое время начать с 12 базовых слов, прописей и тренировки тонов на слух.';
+    let level = 'Похоже, ты в начале пути';
+    let advice = 'Начни с коротких слов, прописей и тонов на слух. Этот тест только ориентир, не экзамен.';
     if (score >= 7) {
-      level = 'Уверенный HSK 1–2';
-      advice = 'Базовые иероглифы, тоны и живые фразы уже узнаются легко — можно закреплять HSK 2 и расширять словарь.';
+      level = 'Базовая лексика тебе уже знакома';
+      advice = 'Попробуй задания уровня HSK 2. Восемь вопросов не измеряют весь уровень, но подсказывают, куда смотреть дальше.';
     } else if (score >= 4) {
-      level = 'Базовый HSK 1';
-      advice = 'Хороший фундамент! Стоит подтянуть слова HSK 2 и регулярные повторения карточек.';
+      level = 'Часть базовых слов ты уже узнаёшь';
+      advice = 'Имеет смысл спокойно закрепить HSK 1 и добавить несколько слов HSK 2.';
     }
     started = false;
     const levelId = score >= 7 ? 'hsk2' : score >= 4 ? 'hsk1' : 'starter';
@@ -95,7 +95,8 @@
       '<a class="btn btn-primary" href="/go/web?startapp=quiz&level=' + encodeURIComponent(score >= 7 ? 'hsk2' : score >= 4 ? 'hsk1' : 'starter') + '&score=' + score + '&from=level-test" target="_blank" rel="noopener">Продолжить в тренажёре Лаоша</a>' +
       '<button type="button" class="btn btn-outline" id="lt-copy">Скопировать результат</button>' +
       '<button type="button" class="btn btn-outline" id="lt-restart">Пройти ещё раз</button>' +
-      '</div>';
+      '</div>' +
+      '<p class="channel-invite">После теста можно разобрать одну ловушку тона или вечерний квиз в <a href="https://max.ru/channel_Laosha_cn" target="_blank" rel="noopener" data-channel-place="level-test">канале в MAX</a>.</p>';
 
     document.getElementById('lt-copy').addEventListener('click', async (e) => {
       try {

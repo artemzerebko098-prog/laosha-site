@@ -172,7 +172,10 @@
         }
 
         if (/^https?:\/\/(t\.me\/laosha_cn|max\.ru\/channel_Laosha_cn)/i.test(href)) {
-          laoshaGoal('outbound_channel_click', { channel: /t\.me/i.test(href) ? 'telegram' : 'max' });
+          const placement = a.getAttribute('data-channel-place') || '';
+          const payload = { channel: /t\.me/i.test(href) ? 'telegram' : 'max' };
+          if (placement) payload.placement = placement;
+          laoshaGoal('outbound_channel_click', payload);
         }
       });
     }, true);

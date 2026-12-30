@@ -9,10 +9,13 @@
   const rowsEl = document.getElementById('ws-rows');
   const printBtn = document.getElementById('ws-print-btn');
   const statusEl = document.getElementById('ws-status');
+  const recognizeEl = document.getElementById('ws-recognize');
+  const noticeEl = document.getElementById('ws-notice');
   if (!input || !rowsEl) return;
 
   const ROWS_PER_PAGE = 12;
   const headerTemplateHtml = firstSheet?.querySelector('.ws-sheet-header')?.outerHTML || '';
+  let currentWords = [];
 
   function pluralRu(n, one, few, many) {
     const abs = Math.abs(Number(n) || 0);
@@ -50,6 +53,27 @@
     );
   }
 
+  function paginate(words) {
+    const pages = [];
+    let current = [];
+    for (const word of words) {
+      const chars = [...String(word.hanzi || '')].filter((ch) => /\p{Script=Han}/u.test(ch));
+      if (!chars.length) continue;
+      const rows = chars.map((ch, idx) => ({
+        char: ch,
+        py: idx === 0 ? word.pinyin || '' : '',
+        ru: idx === 0 ? word.ru || '' : '',
+      }));
+      if (current.length && current.length + rows.length > ROWS_PER_PAGE) {
+        pages.push(current);
+        current = [];
+      }
+      current.push(...rows);
+    }
+    if (current.length) pages.push(current);
+    return pages;
+  }
+
   function renderRowsHtml(entries, { gridType, traceCount, showPy, showRu }) {
     return entries
       .map((entry) => {
@@ -78,60 +102,51 @@
     } catch {}
   };
 
-  async function render() {
-    const token = ++renderToken;
-    const raw = input.value.trim();
+  function renderRecognize() {
+    if (!recognizeEl) return;
+    if (!currentWords.length) {
+      recognizeEl.hidden = true;
+      recognizeEl.innerHTML = '';
+      return;
+    }
+    recognizeEl.hidden = false;
+    recognizeEl.innerHTML =
+      '<h2>Распознанные слова</h2>' +
+      '<p class="muted">Проверь список до печати. Можно убрать слово или поправить перевод и пиньинь.</p>' +
+      currentWords
+        .map(
+          (w, i) =>
+            '<div class="ws-word-edit" data-ws-word="' + i + '">' +
+            '<span class="zh">' + escHtml(w.hanzi) + '</span>' +
+            '<input data-edit-py="' + i + '" value="' + escHtml(w.pinyin || '') + '" aria-label="Пиньинь" />' +
+            '<input data-edit-ru="' + i + '" value="' + escHtml(w.ru || '') + '" aria-label="Перевод" />' +
+            '<button type="button" class="btn btn-outline btn-sm" data-drop-word="' + i + '">Убрать</button>' +
+            '</div>',
+        )
+        .join('');
+  }
+
+  function paintSheets() {
     const gridType = gridSelect.value;
     const traceCount = Number(traceSelect.value) || 3;
     const showPy = pinyinCheck.checked;
     const showRu = ruCheck.checked;
+    const pages = paginate(currentWords);
+    const renderOpts = { gridType, traceCount, showPy, showRu };
+    const rowEntries = pages.flat();
 
-    const hanziChars = [...raw].filter((ch) => /\p{Script=Han}/u.test(ch));
-    if (!hanziChars.length) {
+    if (!rowEntries.length) {
       if (sheetsContainer && firstSheet) {
         sheetsContainer.innerHTML = '';
         sheetsContainer.appendChild(firstSheet);
       }
-      rowsEl.innerHTML = '<p class="muted">Введи хотя бы один китайский иероглиф выше.</p>';
+      rowsEl.innerHTML = '<p class="muted">Введи слова иероглифами, пиньинем или по-русски.</p>';
       if (previewEl) previewEl.hidden = true;
       if (statusEl) statusEl.textContent = '0 знаков · 0 листов А4';
       return;
     }
 
-    if (statusEl) statusEl.textContent = 'Обновляем листы…';
-    let tokens = [];
-    try {
-      const res = await fetch('/api/public/pinyin?text=' + encodeURIComponent(raw));
-      const data = await res.json();
-      tokens = (data.tokens || []).filter((t) => t.type === 'word' || t.type === 'unknown');
-    } catch {
-      tokens = hanziChars.map((ch) => ({ hanzi: ch, pinyin: '', ru: '' }));
-    }
-    if (token !== renderToken) return;
-
-    const rowEntries = [];
-    for (const tok of tokens) {
-      const chars = [...tok.hanzi].filter((ch) => /\p{Script=Han}/u.test(ch));
-      const pyParts = String(tok.pinyin || '').split(/\s+/).filter(Boolean);
-      chars.forEach((ch, idx) => {
-        rowEntries.push({
-          char: ch,
-          py: pyParts.length === chars.length ? pyParts[idx] : (idx === 0 ? tok.pinyin : ''),
-          ru: idx === 0 ? tok.ru : '',
-        });
-      });
-    }
-
-    // Automatic multi-page A4 pagination — never silently drop characters!
-    const pages = [];
-    for (let i = 0; i < rowEntries.length; i += ROWS_PER_PAGE) {
-      pages.push(rowEntries.slice(i, i + ROWS_PER_PAGE));
-    }
-
-    const renderOpts = { gridType, traceCount, showPy, showRu };
-
     if (sheetsContainer && firstSheet) {
-      // Remove any extra sheets from previous render while keeping firstSheet & #ws-rows intact
       sheetsContainer.querySelectorAll('.worksheet-sheet[data-extra-sheet]').forEach((el) => el.remove());
       const firstSub = firstSheet.querySelector('.ws-sheet-sub');
       if (firstSub) {
@@ -160,7 +175,7 @@
     }
 
     const totalChars = rowEntries.length;
-    const totalPages = pages.length;
+    const totalPages = pages.length || 1;
     if (statusEl) {
       statusEl.textContent =
         totalChars + ' ' + pluralRu(totalChars, 'знак', 'знака', 'знаков') +
@@ -170,7 +185,73 @@
     renderStrokePreview(rowEntries);
   }
 
-  // Экранный предпросмотр порядка черт (в печать А4 не попадает)
+  async function render() {
+    const token = ++renderToken;
+    const raw = input.value.trim();
+    if (!raw) {
+      currentWords = [];
+      renderRecognize();
+      paintSheets();
+      if (noticeEl) noticeEl.hidden = true;
+      return;
+    }
+
+    if (statusEl) statusEl.textContent = 'Распознаём слова…';
+    let data = null;
+    try {
+      const res = await fetch('/api/public/recognize?text=' + encodeURIComponent(raw));
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (token !== renderToken) return;
+
+    const words = [];
+    const notes = [];
+    if (data && Array.isArray(data.items)) {
+      data.items.forEach((item, idx) => {
+        if (item.status === 'ok' || item.status === 'partial') {
+          (item.words || []).forEach((w) => words.push({ hanzi: w.hanzi, pinyin: w.pinyin, ru: w.ru || '' }));
+          if (item.unknown && item.unknown.length) notes.push('Не разобрали: ' + item.unknown.join(', '));
+        } else if (item.status === 'ambiguous' || item.status === 'choice') {
+          notes.push('Для «' + item.input + '» есть несколько вариантов — выбери нужный.');
+        } else if (item.input) {
+          notes.push('Не распознали: ' + item.input);
+        }
+      });
+      currentWords = words;
+      renderRecognize();
+      if (data.ambiguous && data.ambiguous.length && recognizeEl) {
+        data.ambiguous.forEach((item) => {
+          const box = document.createElement('div');
+          box.className = 'ws-ambig';
+          const flat = Array.isArray(item.candidates) && item.candidates[0] && item.candidates[0].hanzi
+            ? item.candidates
+            : [].concat(...(item.candidates || []));
+          box.innerHTML = '<p>Что имелось в виду в «' + escHtml(item.input) + '»?</p>' +
+            flat.map((c, i) => '<button type="button" class="chip-btn" data-pick-ambig="' + escHtml(c.hanzi) + '" data-py="' + escHtml(c.pinyin) + '" data-ru="' + escHtml(c.ru) + '">' + escHtml(c.hanzi + ' · ' + c.pinyin + ' · ' + c.ru) + '</button>').join('');
+          recognizeEl.appendChild(box);
+        });
+      }
+    } else {
+      const hanziChars = [...raw].filter((ch) => /\p{Script=Han}/u.test(ch));
+      currentWords = hanziChars.map((ch) => ({ hanzi: ch, pinyin: '', ru: '' }));
+      renderRecognize();
+    }
+
+    if (noticeEl) {
+      const missing = currentWords.filter((w) => !w.ru).map((w) => w.hanzi);
+      const allNotes = notes.concat(missing.length ? ['Нет надёжного перевода: ' + missing.join(', ') + '. Можно вписать свой.'] : []);
+      if (allNotes.length) {
+        noticeEl.hidden = false;
+        noticeEl.textContent = allNotes.join(' ');
+      } else {
+        noticeEl.hidden = true;
+      }
+    }
+    paintSheets();
+  }
+
   const previewEl = document.getElementById('ws-stroke-preview');
   const previewChars = document.getElementById('ws-stroke-chars');
   const strokeCache = {};
@@ -237,6 +318,36 @@
     el.addEventListener('input', schedule);
     el.addEventListener('change', schedule);
   });
+
+  if (recognizeEl) {
+    recognizeEl.addEventListener('click', (e) => {
+      const drop = e.target.closest('[data-drop-word]');
+      if (drop) {
+        currentWords.splice(Number(drop.getAttribute('data-drop-word')), 1);
+        renderRecognize();
+        paintSheets();
+        return;
+      }
+      const pick = e.target.closest('[data-pick-ambig]');
+      if (pick) {
+        currentWords.push({
+          hanzi: pick.getAttribute('data-pick-ambig'),
+          pinyin: pick.getAttribute('data-py') || '',
+          ru: pick.getAttribute('data-ru') || '',
+        });
+        pick.parentElement.remove();
+        renderRecognize();
+        paintSheets();
+      }
+    });
+    recognizeEl.addEventListener('input', (e) => {
+      const py = e.target.getAttribute('data-edit-py');
+      const ru = e.target.getAttribute('data-edit-ru');
+      if (py != null && currentWords[py]) currentWords[py].pinyin = e.target.value;
+      if (ru != null && currentWords[ru]) currentWords[ru].ru = e.target.value;
+      paintSheets();
+    });
+  }
 
   document.querySelectorAll('[data-ws-preset], [data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {

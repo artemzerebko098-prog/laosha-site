@@ -4,7 +4,8 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { dictionary as SEED_DICTIONARY } from '../data/seed-dictionary.js';
 import { DEFAULT_SETTINGS, DEFAULT_DAILY_HANZI, STARTER_ARTICLES } from '../data/seed-content.js';
-import { plainPinyin, syllablesOf } from '../shared/pinyin.js';
+import { plainPinyin, syllablesOf, toneOfSyllable, numberedToMarked } from '../shared/pinyin.js';
+import { RU_ALIASES, queryHasTone, toneSignature } from '../shared/recognize.js';
 
 export function createDb(dbPath) {
   const dir = path.dirname(dbPath);
@@ -130,9 +131,11 @@ function seedIfEmpty(db) {
       (slug, hanzi, pinyin, plain_pinyin, ru, hsk, pos, examples_json, notes, verified, published, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', 1, 1, ?)
     `);
+    const existingHanzi = new Set(db.prepare('SELECT hanzi FROM words').all().map((r) => r.hanzi));
     db.exec('BEGIN');
     try {
       for (const w of SEED_DICTIONARY) {
+        if (existingHanzi.has(w.hanzi)) continue;
         insertWord.run(
           w.id,
           w.hanzi,
@@ -144,6 +147,7 @@ function seedIfEmpty(db) {
           JSON.stringify(w.examples || []),
           now,
         );
+        existingHanzi.add(w.hanzi);
       }
       db.exec('COMMIT');
     } catch (err) {
@@ -305,7 +309,12 @@ export function searchWordsList(words, query, limit = 24) {
     .replace(/[?!.,«»"']/g, '')
     .trim();
   const needle = cleaned || lower;
-  const plainQ = plainPinyin(needle);
+  const alias = RU_ALIASES[needle] || RU_ALIASES[needle.replace(/ё/g, 'е')];
+  const ruNeedle = alias || needle;
+  const markedQ = numberedToMarked(needle) || needle;
+  const plainQ = plainPinyin(markedQ);
+  const tonedQuery = queryHasTone(needle) || queryHasTone(markedQ);
+  const wantTones = tonedQuery ? toneSignature(markedQ.includes(' ') ? markedQ : numberedToMarked(needle) || markedQ) : '';
   const hasHan = /[\u4e00-\u9fff]/.test(needle);
   const hasCyr = /[а-яё]/i.test(needle);
 
@@ -321,26 +330,34 @@ export function searchWordsList(words, query, limit = 24) {
     } else if (hasCyr) {
       const ru = w.ru.toLowerCase();
       const parts = ru.split(/[;,/()]+/).map((p) => p.trim()).filter(Boolean);
-      if (ru === needle) {
+      const keys = [needle, ruNeedle].filter(Boolean);
+      if (keys.some((k) => ru === k)) {
         score = 1200;
-      } else if (parts.some((p) => p === needle)) {
+      } else if (parts.some((p) => keys.includes(p))) {
         score = 1100;
-      } else if (hasWholeWord(ru, needle)) {
+      } else if (keys.some((k) => hasWholeWord(ru, k))) {
         score = 950;
-      } else if (hasWordPrefix(ru, needle)) {
+      } else if (keys.some((k) => hasWordPrefix(ru, k))) {
         score = 780;
-      } else if (needle.length >= 3 && ru.includes(needle)) {
+      } else if (needle.length >= 4 && ru.includes(needle)) {
         score = 350;
         isFallback = true;
-      } else if (w.examples.some((ex) => hasWholeWord(ex.ru.toLowerCase(), needle))) {
+      } else if (w.examples.some((ex) => keys.some((k) => hasWholeWord(ex.ru.toLowerCase(), k)))) {
         score = 220;
         isFallback = true;
       }
     } else if (plainQ) {
-      if (w.plain === plainQ) score = 1100;
-      else if (w.plain.startsWith(plainQ)) score = 800;
-      else if (w.syllables.includes(plainQ)) score = 700;
-      else if (plainQ.length >= 2 && w.plain.includes(plainQ)) score = 450;
+      const wordTones = toneSignature(w.pinyin);
+      if (w.plain === plainQ) {
+        if (tonedQuery && wantTones && wordTones === wantTones) score = 1600;
+        else if (tonedQuery) score = 900;
+        else score = 1100;
+      } else if (w.plain.startsWith(plainQ)) score = 800;
+      else if (w.syllables.includes(plainQ)) {
+        if (tonedQuery && w.syllables.some((syl, idx) => syl === plainQ && String(toneOfSyllable(String(w.pinyin).trim().split(/\s+/)[idx] || '')) === String(toneOfSyllable(markedQ)))) {
+          score = 1500;
+        } else score = 700;
+      } else if (plainQ.length >= 2 && w.plain.includes(plainQ)) score = 450;
     }
 
     if (score > 0) {
@@ -525,8 +542,23 @@ export function getPublicStats(db) {
   const words = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1').get().c;
   const hsk1 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 1').get().c;
   const hsk2 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 2').get().c;
+  const hsk3 = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk = 3').get().c;
+  const extra = db.prepare('SELECT COUNT(*) AS c FROM words WHERE published = 1 AND hsk >= 4').get().c;
   const articles = db.prepare('SELECT COUNT(*) AS c FROM articles WHERE published = 1').get().c;
-  return { words, hsk1, hsk2, articles, tools: 3, decks: 4 };
+  return { words, hsk1, hsk2, hsk3, extra, hsk12: hsk1 + hsk2, articles, tools: 3, decks: 4 };
+}
+
+export function hskLabel(hsk) {
+  const n = Number(hsk) || 0;
+  if (n >= 4) return 'полезное слово';
+  if (n === 3) return 'HSK 3';
+  if (n === 2) return 'HSK 2';
+  return 'HSK 1';
+}
+
+export function publishedWordStamp(db) {
+  const row = db.prepare('SELECT COUNT(*) AS c, MAX(updated_at) AS u FROM words WHERE published = 1').get();
+  return `${row.c}:${row.u || ''}`;
 }
 
 export function getAdminDashboard(db) {
