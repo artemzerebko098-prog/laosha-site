@@ -1,3 +1,4 @@
+import { DICTIONARY_PAGE_SIZE, dictionaryPageUrl } from '../dictionary-pages.js';
 import { esc, formatRuDate, pluralRu, renderLayout, renderMarkdownLite, renderMaxInvite } from './layout.js';
 import { pinyinPerCharacter } from '../../shared/pinyin.js';
 import { loadStrokeData } from '../strokes.js';
@@ -514,7 +515,33 @@ export function renderSearchPage({ origin, query, results }) {
   });
 }
 
-export function renderDictionaryIndex({ origin, words, total, hsk, extra = false, q, stats }) {
+export function renderDictionaryIndex({ origin, words, total, hsk, extra = false, q, stats, page = 1, totalPages = 1, pageSize = DICTIONARY_PAGE_SIZE }) {
+  const pageUrl = (n) => dictionaryPageUrl({ hsk, extra, q, page: n });
+  const start = total ? (page - 1) * pageSize + 1 : 0;
+  const end = total ? start + words.length - 1 : 0;
+  const summary = totalPages > 1
+    ? 'Показаны слова: <strong>' + start + '–' + end + '</strong> из ' + total + '. Страница ' + page + ' из ' + totalPages
+    : 'Показано слов: <strong>' + words.length + '</strong> из ' + total;
+  let pagination = '';
+  if (totalPages > 1) {
+    const numbers = [];
+    for (let n = 1; n <= totalPages; n++) {
+      if (totalPages <= 9 || n === 1 || n === totalPages || Math.abs(n - page) <= 2) numbers.push(n);
+    }
+    let previous = 0;
+    const links = numbers.map((n) => {
+      const gap = n - previous > 1 ? '<span class="dictionary-pagination-gap" aria-hidden="true">…</span>' : '';
+      previous = n;
+      const current = n === page ? ' aria-current="page"' : '';
+      return gap + '<a class="pill' + (n === page ? ' is-active' : '') + '" href="' + esc(pageUrl(n)) + '" aria-label="Страница ' + n + '"' + current + '>' + n + '</a>';
+    }).join('');
+    pagination = '<nav class="dictionary-pagination" aria-label="Страницы словаря">'
+      + (page > 1 ? '<a class="pill dictionary-pagination-step" href="' + esc(pageUrl(page - 1)) + '" rel="prev">← Назад</a>' : '')
+      + links
+      + (page < totalPages ? '<a class="pill dictionary-pagination-step" href="' + esc(pageUrl(page + 1)) + '" rel="next">Дальше →</a>' : '')
+      + '</nav>';
+  }
+  const baseTitle = extra ? 'Полезные слова — словарь Лаоша' : hsk ? 'Словарь HSK ' + hsk + ' — Лаоша' : 'Словарь китайского языка — Лаоша';
   const body = `
     <section class="page-head">
       <div class="container">
@@ -527,8 +554,8 @@ export function renderDictionaryIndex({ origin, words, total, hsk, extra = false
             <a class="pill${!hsk && !extra ? ' is-active' : ''}" href="/dictionary/">Все (${stats.words})</a>
             <a class="pill${hsk === 1 ? ' is-active' : ''}" href="/dictionary/?hsk=1">HSK 1 (${stats.hsk1})</a>
             <a class="pill${hsk === 2 ? ' is-active' : ''}" href="/dictionary/?hsk=2">HSK 2 (${stats.hsk2})</a>
-            ${stats.hsk3 ? `<a class="pill${hsk === 3 ? ' is-active' : ''}" href="/dictionary/?hsk=3">HSK 3 (${stats.hsk3})</a>` : ''}
-            ${stats.extra ? `<a class="pill${extra ? ' is-active' : ''}" href="/dictionary/?extra=1">Полезные (${stats.extra})</a>` : ''}
+            ${stats.hsk3 || hsk === 3 ? `<a class="pill${hsk === 3 ? ' is-active' : ''}" href="/dictionary/?hsk=3">HSK 3 (${stats.hsk3})</a>` : ''}
+            ${stats.extra || extra ? `<a class="pill${extra ? ' is-active' : ''}" href="/dictionary/?extra=1">Полезные (${stats.extra})</a>` : ''}
           </div>
           <form class="inline-search" action="/dictionary/" method="GET">
             ${hsk ? `<input type="hidden" name="hsk" value="${hsk}" />` : ''}
@@ -542,7 +569,7 @@ export function renderDictionaryIndex({ origin, words, total, hsk, extra = false
 
     <section class="section">
       <div class="container">
-        <p class="muted" style="margin-bottom:1.2rem;">Показано слов: <strong>${words.length}</strong> из ${total}</p>
+        <p class="muted" style="margin-bottom:1.2rem;">${summary}</p>
         <div class="word-grid">
           ${words
             .map(
@@ -557,15 +584,16 @@ export function renderDictionaryIndex({ origin, words, total, hsk, extra = false
             )
             .join('')}
         </div>
+        ${pagination}
       </div>
     </section>
   `;
 
   return renderLayout({
-    title: extra ? 'Полезные слова — словарь Лаоша' : hsk ? `Словарь HSK ${hsk} — Лаоша` : 'Словарь китайского языка — Лаоша',
+    title: page > 1 ? baseTitle + ' — страница ' + page : baseTitle,
     description: `${stats.words} ${pluralRu(stats.words, 'китайское слово', 'китайских слова', 'китайских слов')} с пиньинем, озвучкой и примерами предложений.`,
     activeNav: 'dictionary',
-    canonical: `${origin}/dictionary/`,
+    canonical: origin + pageUrl(page),
     body,
   });
 }

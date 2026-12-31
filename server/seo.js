@@ -1,3 +1,4 @@
+import { DICTIONARY_PAGE_SIZE, dictionaryPageUrl } from './dictionary-pages.js';
 import { PUBLIC_DECKS } from '../data/seed-content.js';
 import { readings } from '../data/readings.js';
 
@@ -101,6 +102,24 @@ export function renderSitemapXml(origin, words, articles, decks = PUBLIC_DECKS) 
     { loc: `${origin}/reading/`, lastmod: readingHub, priority: '0.8' },
     { loc: `${origin}/journal/`, lastmod: journalHub, priority: '0.8' },
   ];
+
+  const dictionarySections = [
+    { filter: {}, words: words || [] },
+    ...[1, 2, 3].map((hsk) => ({ filter: { hsk }, words: (words || []).filter((w) => Number(w.hsk) === hsk) })),
+    { filter: { extra: true }, words: (words || []).filter((w) => Number(w.hsk) >= 4) },
+  ];
+  for (const section of dictionarySections) {
+    for (let offset = 0; offset < section.words.length; offset += DICTIONARY_PAGE_SIZE) {
+      const page = offset / DICTIONARY_PAGE_SIZE + 1;
+      if (page === 1 && !section.filter.hsk && !section.filter.extra) continue;
+      const chunk = section.words.slice(offset, offset + DICTIONARY_PAGE_SIZE);
+      urls.push({
+        loc: origin + dictionaryPageUrl({ ...section.filter, page }),
+        lastmod: maxDate(chunk.map(wordLastmod)),
+        priority: '0.7',
+      });
+    }
+  }
 
   readings.forEach((story, idx) => {
     urls.push({

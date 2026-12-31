@@ -14,6 +14,7 @@ import {
   getArticleBySlug,
   getArticles,
   getDailyHanzi,
+  getDictionaryPage,
   getEmptySearches,
   getPublicStats,
   getPublishedWords,
@@ -39,6 +40,7 @@ import {
   updateAdminCredentials,
   verifyAdminCredentials,
 } from './auth.js';
+import { DICTIONARY_PAGE_SIZE, dictionaryPageUrl } from './dictionary-pages.js';
 import { getOrigin, renderLlmsTxt, renderRobotsTxt, renderSitemapXml } from './seo.js';
 import {
   renderArticlePage,
@@ -813,28 +815,52 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       }
 
       if (req.method === 'GET' && (pathname === '/dictionary' || pathname === '/dictionary/')) {
-        recordPageview(db, '/dictionary/');
         const extra = url.searchParams.get('extra') === '1';
-        const hskParam = extra ? null : Number(url.searchParams.get('hsk')) || null;
+        const rawHsk = (url.searchParams.get('hsk') || '').trim();
+        const hskParam = extra ? null : Number(rawHsk) || null;
         const q = (url.searchParams.get('q') || '').trim();
-        const stats = getPublicStats(db);
-        let words;
-        let total;
-        if (q) {
-          words = searchPublicWords(db, q, { limit: 80, logEmpty: true });
-          if (hskParam) words = words.filter((w) => w.hsk === hskParam);
-          if (extra) words = words.filter((w) => Number(w.hsk) >= 4);
-          total = words.length;
-        } else if (extra) {
-          const data = getPublishedWords(db, { limit: 500 });
-          words = data.words.filter((w) => Number(w.hsk) >= 4);
-          total = words.length;
-        } else {
-          const data = getPublishedWords(db, { hsk: hskParam, limit: 500 });
-          words = data.words;
-          total = data.total;
+        const rawPage = url.searchParams.get('page');
+        const page = rawPage === null ? 1 : (/^\d+$/.test(rawPage) ? Number(rawPage) : NaN);
+        const notFound = () => sendHtml(res, 404, renderNotFoundPage({
+          origin,
+          title: 'Страница словаря не найдена',
+          lead: 'Такой страницы нет. Выбери другую страницу или воспользуйся поиском по словарю.',
+        }));
+        if (!Number.isSafeInteger(page) || page < 1) {
+          notFound();
+          return;
         }
-        sendHtml(res, 200, renderDictionaryIndex({ origin, words, total, hsk: hskParam, extra, q, stats }));
+        if (!extra && [4, 5, 6].includes(hskParam)) {
+          res.writeHead(301, { Location: dictionaryPageUrl({ extra: true, q, page }) });
+          res.end();
+          return;
+        }
+
+        let data;
+        if (q) {
+          const found = searchPublicWords(db, q, { limit: Number.MAX_SAFE_INTEGER, logEmpty: true, hsk: hskParam, extra });
+          const baseData = getDictionaryPage(db, { hsk: hskParam, extra, page: 1, pageSize: DICTIONARY_PAGE_SIZE });
+          data = {
+            words: found.slice((page - 1) * DICTIONARY_PAGE_SIZE, page * DICTIONARY_PAGE_SIZE),
+            total: found.length,
+            totalPages: Math.max(1, Math.ceil(found.length / DICTIONARY_PAGE_SIZE)),
+            page,
+            pageSize: DICTIONARY_PAGE_SIZE,
+            counts: baseData.counts,
+          };
+        } else {
+          data = getDictionaryPage(db, { hsk: hskParam, extra, page, pageSize: DICTIONARY_PAGE_SIZE });
+        }
+        if (page > data.totalPages) {
+          notFound();
+          return;
+        }
+        recordPageview(db, '/dictionary/');
+        const stats = { ...getPublicStats(db), ...data.counts, hsk12: data.counts.hsk1 + data.counts.hsk2 };
+        sendHtml(res, 200, renderDictionaryIndex({
+          origin, words: data.words, total: data.total, hsk: hskParam, extra, q, stats,
+          page, totalPages: data.totalPages, pageSize: data.pageSize,
+        }));
         return;
       }
 
