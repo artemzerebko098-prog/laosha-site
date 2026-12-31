@@ -1,4 +1,108 @@
-[... earlier output omitted: 105 lines, 3389 characters dropped from the start ...]
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { pinyin as pinyinPro } from 'pinyin-pro';
+import QRCode from 'qrcode';
+import { numberedToMarked, splitPinyinSyllables } from '../shared/pinyin.js';
+import { annotateHanziRuns, detectInputKind, recognizeText, segmentHanzi } from '../shared/recognize.js';
+import { characterBreakdown, relatedByCharacter } from '../shared/dict-graph.js';
+import { getRuntimeLexicon } from './lexicon.js';
+import {
+  createDb,
+  getAdminDashboard,
+  getArticleBySlug,
+  getArticles,
+  getDailyHanzi,
+  getDictionaryPage,
+  getEmptySearches,
+  getPublicStats,
+  getPublishedWords,
+  getSettings,
+  getWordBySlug,
+  hideEmptySearch,
+  hydrateWord,
+  recordAppClick,
+  recordPageview,
+  searchPublicWords,
+  updateDailyHanzi,
+  updateSettings,
+  upsertArticle,
+  upsertWord,
+} from './db.js';
+import {
+  clearSessionCookie,
+  createSessionCookie,
+  getAdminUsername,
+  isAdminConfigured,
+  isAuthenticatedRequest,
+  setAdminCredentials,
+  updateAdminCredentials,
+  verifyAdminCredentials,
+} from './auth.js';
+import { DICTIONARY_PAGE_SIZE, dictionaryPageUrl } from './dictionary-pages.js';
+import { getOrigin, renderLlmsTxt, renderRobotsTxt, renderSitemapXml } from './seo.js';
+import {
+  renderArticlePage,
+  renderDeckDetailPage,
+  renderDecksPage,
+  renderDictionaryIndex,
+  renderHomePage,
+  renderHskPage,
+  renderJournalIndex,
+  renderNotFoundPage,
+  renderSavedPage,
+  renderSearchPage,
+  renderWordPage,
+} from './views/public.js';
+import {
+  renderLevelTestTool,
+  renderPinyinTool,
+  renderToolsHub,
+  renderWorksheetsTool,
+} from './views/tools.js';
+import { renderAdminLogin, renderAdminPanel, renderAdminSetup } from './views/admin.js';
+import { readings } from '../data/readings.js';
+import { renderReadingIndex, renderReadingStory } from './views/reading.js';
+import { PUBLIC_DECKS } from '../data/seed-content.js';
+import { MASCOTS } from './mascots.js';
+import { MARATHON_ART } from './marathon-art.js';
+import { renderMarathonPage } from './views/marathon.js';
+import { FAVICONS } from './favicons.js';
+import { isSingleHanzi, loadStrokeData, hanziWriterScriptPath } from './strokes.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, '../public');
+const DEFAULT_DB_PATH = process.env.DB_PATH || path.resolve(__dirname, '../data/laosha-site.db');
+
+const POPULAR_SLUGS = ['nihao', 'cha', 'xiexie', 'xihuan', 'haochi', 'pengyou', 'kafei', 'duibuqi', 'mifan', 'jichang'];
+
+const MIME_TYPES = {
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.json': 'application/json; charset=utf-8',
+};
+
+function sendHtml(res, status, html, extraHeaders = {}) {
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...extraHeaders });
+  res.end(html);
+}
+
+function sendJson(res, status, data, extraHeaders = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders });
+  res.end(JSON.stringify(data));
+}
+
+function sendText(res, status, text, contentType = 'text/plain; charset=utf-8') {
+  res.writeHead(status, { 'Content-Type': contentType });
+  res.end(text);
+}
 
 function redirect(res, location, extraHeaders = {}) {
   res.writeHead(302, { Location: location, ...extraHeaders });

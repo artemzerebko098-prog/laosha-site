@@ -1,4 +1,285 @@
-[... earlier output omitted: 282 lines, 11593 characters dropped from the start ...]
+import { DICTIONARY_PAGE_SIZE, dictionaryPageUrl } from '../dictionary-pages.js';
+import { esc, formatRuDate, pluralRu, renderLayout, renderMarkdownLite, renderMaxInvite } from './layout.js';
+import { pinyinPerCharacter } from '../../shared/pinyin.js';
+import { loadStrokeData } from '../strokes.js';
+
+function levelBadge(hsk) {
+  const n = Number(hsk) || 0;
+  if (n >= 4) return 'полезное';
+  return `HSK ${n}`;
+}
+
+function statsBreakdown(stats) {
+  const parts = [`HSK 1: ${stats.hsk1}`, `HSK 2: ${stats.hsk2}`];
+  if (stats.hsk3) parts.push(`HSK 3: ${stats.hsk3}`);
+  if (stats.extra) parts.push(`полезные: ${stats.extra}`);
+  return parts.join(' · ');
+}
+
+function annotateArticleHtml(html, annotate) {
+  if (typeof annotate !== 'function') return html;
+  return String(html || '').replace(/(<[^>]+>)|([^<]+)/g, (all, tag, text) => {
+    if (tag) return tag;
+    return annotate(text)
+      .map((part) => {
+        if (part.type !== 'word') return esc(part.text || '');
+        const attrs = ` class="zh-tap" data-zh="${esc(part.hanzi)}" data-py="${esc(part.pinyin)}" data-ru="${esc(part.ru)}" data-slug="${esc(part.slug || '')}"`;
+        if (part.slug) return `<a href="/dictionary/${encodeURIComponent(part.slug)}"${attrs}>${esc(part.hanzi)}</a>`;
+        return `<span${attrs}>${esc(part.hanzi)}</span>`;
+      })
+      .join('');
+  });
+}
+
+function collectArticleWords(article, annotate) {
+  if (typeof annotate !== 'function') return [];
+  const text = `${article.title}\n${article.excerpt}\n${article.body}`;
+  const seen = new Set();
+  const words = [];
+  for (const part of annotate(text)) {
+    if (part.type !== 'word' || !part.ru || seen.has(part.hanzi)) continue;
+    seen.add(part.hanzi);
+    words.push(part);
+  }
+  return words;
+}
+
+function wordJsonLd(origin, word) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'DefinedTerm',
+    name: `${word.hanzi} (${word.pinyin})`,
+    termCode: word.hanzi,
+    description: `Китайское слово ${word.hanzi} (${word.pinyin}) переводится на русский как «${word.ru}». Уровень HSK ${word.hsk}.`,
+    inDefinedTermSet: `${origin}/dictionary/`,
+    url: `${origin}/dictionary/${encodeURIComponent(word.slug)}`,
+  };
+}
+
+function deckJsonLd(origin, deck) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'DefinedTermSet',
+    name: `${deck.title} — набор китайских слов Лаоша`,
+    description: deck.description,
+    url: `${origin}/decks/${encodeURIComponent(deck.slug)}/`,
+    hasDefinedTerm: deck.words.map((w) => ({
+      '@type': 'DefinedTerm',
+      name: `${w.hanzi} (${w.pinyin})`,
+      description: w.ru,
+      url: `${origin}/dictionary/${encodeURIComponent(w.slug)}`,
+    })),
+  };
+}
+
+function articleJsonLd(origin, article) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: article.title,
+    description: article.excerpt,
+    dateModified: article.updated_at,
+    author: { '@type': 'Organization', name: 'Редакция Лаоши' },
+    publisher: { '@type': 'Organization', name: 'Лаоша', url: origin },
+    mainEntityOfPage: `${origin}/journal/${encodeURIComponent(article.slug)}`,
+  };
+}
+
+function tianGridSvg(char) {
+  return `<svg class="tian-grid-svg" viewBox="0 0 100 100" aria-hidden="true">
+    <rect x="2" y="2" width="96" height="96" rx="6" fill="#FFFFFF" stroke="#D8D2C5" stroke-width="2" />
+    <line x1="50" y1="2" x2="50" y2="98" stroke="#E5E0D6" stroke-width="1.2" stroke-dasharray="4 4" />
+    <line x1="2" y1="50" x2="98" y2="50" stroke="#E5E0D6" stroke-width="1.2" stroke-dasharray="4 4" />
+    <line x1="2" y1="2" x2="98" y2="98" stroke="#EFECE4" stroke-width="1" stroke-dasharray="3 4" />
+    <line x1="98" y1="2" x2="2" y2="98" stroke="#EFECE4" stroke-width="1" stroke-dasharray="3 4" />
+    <text x="50" y="72" text-anchor="middle" font-size="60" font-family="'Noto Sans SC', sans-serif" fill="#111318">${esc(char)}</text>
+  </svg>`;
+}
+
+export function renderHomePage({ origin, settings, stats, daily, articles, featuredWords, popularWords = [], decks = [] }) {
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'Лаоша — китайский язык с нуля',
+      url: origin,
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${origin}/search?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: 'Лаоша',
+      url: origin,
+    },
+  ];
+
+  const popularStrip = popularWords.length ? popularWords : featuredWords.slice(0, 8);
+
+  const body = `
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">Китайский без зубрежки · словарь, инструменты и тренажёр</div>
+          <h1 class="hero-title">${esc(settings.hero_title)}</h1>
+          <p class="hero-sub">${esc(settings.hero_subtitle)}</p>
+
+          <form class="hero-search" action="/search" method="GET" role="search" data-live-search>
+            <input
+              type="search"
+              name="q"
+              placeholder="Найти слово: 你好, nihao или чай..."
+              autocomplete="off"
+              aria-label="Поиск по словарю Лаоши"
+            />
+            <button type="submit" class="btn btn-primary">Найти</button>
+            <div class="search-dropdown" data-search-dropdown hidden></div>
+          </form>
+
+          <div class="hero-cta-row">
+            <a class="btn btn-primary" href="/go/web?startapp=quiz&from=hero" target="_blank" rel="noopener">Начать бесплатно в тренажёре</a>
+            <a class="btn btn-outline" href="/tools/">Словарь и инструменты</a>
+          </div>
+
+          <div class="hero-stats-inline">
+            <span><strong>${stats.words}</strong> ${pluralRu(stats.words, 'проверенное слово', 'проверенных слова', 'проверенных слов')} · ${statsBreakdown(stats)}</span>
+            <span class="dot-sep">·</span>
+            <span><strong>38</strong> коротких уроков в приложении</span>
+            <span class="dot-sep">·</span>
+            <span><strong>3</strong> бесплатных инструмента</span>
+          </div>
+        </div>
+
+        <div class="hero-mascot-stage" aria-label="Журавль Лаоша с чашкой чая">
+          <div class="mascot-aura" aria-hidden="true"></div>
+          <svg class="tea-steam" viewBox="0 0 80 60" aria-hidden="true">
+            <path class="steam-line s1" d="M22 54 C16 40, 28 28, 22 10" fill="none" stroke="#D8B16B" stroke-width="2.5" stroke-linecap="round" />
+            <path class="steam-line s2" d="M40 56 C34 40, 48 26, 40 6" fill="none" stroke="#EF604E" stroke-width="2.5" stroke-linecap="round" />
+            <path class="steam-line s3" d="M58 54 C52 40, 64 28, 58 12" fill="none" stroke="#338568" stroke-width="2.5" stroke-linecap="round" />
+          </svg>
+          <img class="hero-mascot-open" src="/img/laosha-tea.png" alt="Журавль Лаоша с чашкой чая" width="320" height="320" />
+          <div class="mascot-floating-chip">
+            <span class="zh">你好!</span>
+            <span>Учимся по 5 минут в день</span>
+          </div>
+        </div>
+      </div>
+
+      ${popularStrip.length ? `
+      <div class="container">
+        <div class="popular-strip">
+          <span class="popular-label">Часто ищут:</span>
+          <div class="popular-pills">
+            ${popularStrip
+              .map(
+                (w) => `<a class="popular-pill" href="/dictionary/${encodeURIComponent(w.slug)}">
+                  <span class="zh">${esc(w.hanzi)}</span>
+                  <span class="popular-pill-ru">${esc(w.ru.split(/[;,]/)[0])}</span>
+                </a>`,
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>` : ''}
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Попробуй прямо сейчас</div>
+            <h2>Слово дня</h2>
+          </div>
+          <a class="section-link" href="/dictionary/">Открыть весь словарь (${stats.words}) →</a>
+        </div>
+
+        <div class="daily-card" data-daily-quiz data-correct="${daily.correct_index}">
+          <div class="daily-hanzi-col">
+            <div class="daily-hanzi zh">${esc(daily.hanzi)}</div>
+            <div class="daily-pinyin">${esc(daily.pinyin)}</div>
+            <button class="btn-audio" type="button" data-speak="${esc(daily.hanzi)}">▶ Послушать произношение</button>
+          </div>
+          <div class="daily-quiz-col">
+            <p class="daily-question">${esc(daily.question)}</p>
+            <div class="daily-options">
+              ${daily.options
+                .map(
+                  (opt, idx) =>
+                    `<button class="quiz-option" type="button" data-quiz-opt="${idx}">${esc(opt)}</button>`,
+                )
+                .join('')}
+            </div>
+            <div class="daily-feedback" data-quiz-feedback hidden>
+              <strong></strong>
+              <p>${esc(daily.explanation)}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Выбери свой сценарий</div>
+            <h2>С чего начать китайский сегодня</h2>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <a class="goal-card" href="/decks/hsk1-starter/">
+            <span class="pill pill-green">Старт с нуля</span>
+            <h3>С нуля за 5 минут в день</h3>
+            <p>12 первых опорных слов, из которых уже сегодня соберёшь живые фразы о себе и простые вопросы.</p>
+            <span class="tool-link">Открыть стартовый набор →</span>
+          </a>
+
+          <a class="goal-card" href="/decks/first-trip-china/">
+            <span class="pill pill-coral">В дорогу</span>
+            <h3>В поездку и кафе в Китае</h3>
+            <p>Фразы, которые реально выручают на кассе, в метро, отеле и когда нужно заказать еду без жестов.</p>
+            <span class="tool-link">Открыть набор путешественника →</span>
+          </a>
+
+          <a class="goal-card" href="/hsk/">
+            <span class="pill pill-ink">HSK 1–2</span>
+            <h3>Подготовка к HSK 1–2</h3>
+            <p>38 структурированных уроков, ${stats.hsk12} ${pluralRu(stats.hsk12, 'слово', 'слова', 'слов')} HSK 1–2, прописи А4 и быстрый тест уровня.</p>
+            <span class="tool-link">Смотреть программу HSK →</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">Бесплатно и без регистрации</div>
+            <h2>Инструменты, которые экономят часы</h2>
+          </div>
+          <a class="section-link" href="/tools/">Все инструменты →</a>
+        </div>
+
+        <div class="grid-3">
+          <a class="tool-card" href="/tools/worksheets/">
+            <div class="tool-icon">田</div>
+            <h3>Генератор прописей PDF</h3>
+            <p>Собери чистый лист А4 с сетками 田字格 и 米字格, пиньинем и QR-кодом для печати.</p>
+            <span class="tool-link">Сделать прописи →</span>
+          </a>
+
+          <a class="tool-card" href="/tools/pinyin/">
+            <div class="tool-icon">ā</div>
+            <h3>Конвертер в пиньинь</h3>
+            <p>Вставь китайский текст — покажем точный пиньинь с учётом контекста, цвета тонов и озвучку.</p>
+            <span class="tool-link">Разобрать текст →</span>
+          </a>
+
           <a class="tool-card" href="/tools/level-test/">
             <div class="tool-icon">HSK</div>
             <h3>Экспресс-тест уровня</h3>
