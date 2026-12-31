@@ -1,106 +1,4 @@
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { pinyin as pinyinPro } from 'pinyin-pro';
-import QRCode from 'qrcode';
-import { numberedToMarked, splitPinyinSyllables } from '../shared/pinyin.js';
-import { annotateHanziRuns, detectInputKind, recognizeText, segmentHanzi } from '../shared/recognize.js';
-import { characterBreakdown, relatedByCharacter } from '../shared/dict-graph.js';
-import { getRuntimeLexicon } from './lexicon.js';
-import {
-  createDb,
-  getAdminDashboard,
-  getArticleBySlug,
-  getArticles,
-  getDailyHanzi,
-  getEmptySearches,
-  getPublicStats,
-  getPublishedWords,
-  getSettings,
-  getWordBySlug,
-  hideEmptySearch,
-  hydrateWord,
-  recordAppClick,
-  recordPageview,
-  searchPublicWords,
-  updateDailyHanzi,
-  updateSettings,
-  upsertArticle,
-  upsertWord,
-} from './db.js';
-import {
-  clearSessionCookie,
-  createSessionCookie,
-  getAdminUsername,
-  isAdminConfigured,
-  isAuthenticatedRequest,
-  setAdminCredentials,
-  updateAdminCredentials,
-  verifyAdminCredentials,
-} from './auth.js';
-import { getOrigin, renderLlmsTxt, renderRobotsTxt, renderSitemapXml } from './seo.js';
-import {
-  renderArticlePage,
-  renderDeckDetailPage,
-  renderDecksPage,
-  renderDictionaryIndex,
-  renderHomePage,
-  renderHskPage,
-  renderJournalIndex,
-  renderNotFoundPage,
-  renderSavedPage,
-  renderSearchPage,
-  renderWordPage,
-} from './views/public.js';
-import {
-  renderLevelTestTool,
-  renderPinyinTool,
-  renderToolsHub,
-  renderWorksheetsTool,
-} from './views/tools.js';
-import { renderAdminLogin, renderAdminPanel, renderAdminSetup } from './views/admin.js';
-import { readings } from '../data/readings.js';
-import { renderReadingIndex, renderReadingStory } from './views/reading.js';
-import { PUBLIC_DECKS } from '../data/seed-content.js';
-import { MASCOTS } from './mascots.js';
-import { MARATHON_ART } from './marathon-art.js';
-import { renderMarathonPage } from './views/marathon.js';
-import { FAVICONS } from './favicons.js';
-import { isSingleHanzi, loadStrokeData, hanziWriterScriptPath } from './strokes.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = path.resolve(__dirname, '../public');
-const DEFAULT_DB_PATH = process.env.DB_PATH || path.resolve(__dirname, '../data/laosha-site.db');
-
-const POPULAR_SLUGS = ['nihao', 'cha', 'xiexie', 'xihuan', 'haochi', 'pengyou', 'kafei', 'duibuqi', 'mifan', 'jichang'];
-
-const MIME_TYPES = {
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon',
-  '.webp': 'image/webp',
-  '.json': 'application/json; charset=utf-8',
-};
-
-function sendHtml(res, status, html, extraHeaders = {}) {
-  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...extraHeaders });
-  res.end(html);
-}
-
-function sendJson(res, status, data, extraHeaders = {}) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders });
-  res.end(JSON.stringify(data));
-}
-
-function sendText(res, status, text, contentType = 'text/plain; charset=utf-8') {
-  res.writeHead(status, { 'Content-Type': contentType });
-  res.end(text);
-}
+[... earlier output omitted: 105 lines, 3389 characters dropped from the start ...]
 
 function redirect(res, location, extraHeaders = {}) {
   res.writeHead(302, { Location: location, ...extraHeaders });
@@ -813,28 +711,52 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH } = {}) {
       }
 
       if (req.method === 'GET' && (pathname === '/dictionary' || pathname === '/dictionary/')) {
-        recordPageview(db, '/dictionary/');
         const extra = url.searchParams.get('extra') === '1';
-        const hskParam = extra ? null : Number(url.searchParams.get('hsk')) || null;
+        const rawHsk = (url.searchParams.get('hsk') || '').trim();
+        const hskParam = extra ? null : Number(rawHsk) || null;
         const q = (url.searchParams.get('q') || '').trim();
-        const stats = getPublicStats(db);
-        let words;
-        let total;
-        if (q) {
-          words = searchPublicWords(db, q, { limit: 80, logEmpty: true });
-          if (hskParam) words = words.filter((w) => w.hsk === hskParam);
-          if (extra) words = words.filter((w) => Number(w.hsk) >= 4);
-          total = words.length;
-        } else if (extra) {
-          const data = getPublishedWords(db, { limit: 500 });
-          words = data.words.filter((w) => Number(w.hsk) >= 4);
-          total = words.length;
-        } else {
-          const data = getPublishedWords(db, { hsk: hskParam, limit: 500 });
-          words = data.words;
-          total = data.total;
+        const rawPage = url.searchParams.get('page');
+        const page = rawPage === null ? 1 : (/^\d+$/.test(rawPage) ? Number(rawPage) : NaN);
+        const notFound = () => sendHtml(res, 404, renderNotFoundPage({
+          origin,
+          title: 'Страница словаря не найдена',
+          lead: 'Такой страницы нет. Выбери другую страницу или воспользуйся поиском по словарю.',
+        }));
+        if (!Number.isSafeInteger(page) || page < 1) {
+          notFound();
+          return;
         }
-        sendHtml(res, 200, renderDictionaryIndex({ origin, words, total, hsk: hskParam, extra, q, stats }));
+        if (!extra && [4, 5, 6].includes(hskParam)) {
+          res.writeHead(301, { Location: dictionaryPageUrl({ extra: true, q, page }) });
+          res.end();
+          return;
+        }
+
+        let data;
+        if (q) {
+          const found = searchPublicWords(db, q, { limit: Number.MAX_SAFE_INTEGER, logEmpty: true, hsk: hskParam, extra });
+          const baseData = getDictionaryPage(db, { hsk: hskParam, extra, page: 1, pageSize: DICTIONARY_PAGE_SIZE });
+          data = {
+            words: found.slice((page - 1) * DICTIONARY_PAGE_SIZE, page * DICTIONARY_PAGE_SIZE),
+            total: found.length,
+            totalPages: Math.max(1, Math.ceil(found.length / DICTIONARY_PAGE_SIZE)),
+            page,
+            pageSize: DICTIONARY_PAGE_SIZE,
+            counts: baseData.counts,
+          };
+        } else {
+          data = getDictionaryPage(db, { hsk: hskParam, extra, page, pageSize: DICTIONARY_PAGE_SIZE });
+        }
+        if (page > data.totalPages) {
+          notFound();
+          return;
+        }
+        recordPageview(db, '/dictionary/');
+        const stats = { ...getPublicStats(db), ...data.counts, hsk12: data.counts.hsk1 + data.counts.hsk2 };
+        sendHtml(res, 200, renderDictionaryIndex({
+          origin, words: data.words, total: data.total, hsk: hskParam, extra, q, stats,
+          page, totalPages: data.totalPages, pageSize: data.pageSize,
+        }));
         return;
       }
 

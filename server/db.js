@@ -505,10 +505,12 @@ function searchRecognizedWords(words, query, limit) {
   return out;
 }
 
-export function searchPublicWords(db, query, { limit = 24, logEmpty = false } = {}) {
+export function searchPublicWords(db, query, { limit = 24, logEmpty = false, hsk = null, extra = false } = {}) {
   const q = String(query || '').trim();
   if (!q) return [];
-  const all = loadPublicCache(db).words;
+  let all = loadPublicCache(db).words;
+  if (extra) all = all.filter((w) => Number(w.hsk) >= 4);
+  else if (hsk) all = all.filter((w) => Number(w.hsk) === Number(hsk));
   const recognized = searchRecognizedWords(all, q, limit);
   const results = recognized.length ? recognized : searchWordsList(all, q, limit);
   if (logEmpty && results.length === 0 && q.length >= 2 && q.length <= 120) {
@@ -669,6 +671,34 @@ export function recordPageview(db, pathname) {
 
 export function recordAppClick(db, channel, sourcePath = '/') {
   db.prepare('INSERT INTO app_clicks (channel, source_path, created_at) VALUES (?, ?, ?)').run(channel, sourcePath.slice(0, 200), nowIso());
+}
+
+export function getDictionaryPage(db, { hsk = null, extra = false, page = 1, pageSize = 100 } = {}) {
+  const now = nowIso();
+  let where = LIVE_SQL;
+  const args = [now];
+  if (extra || [4, 5, 6].includes(Number(hsk))) {
+    where += ' AND hsk >= 4';
+  } else if (hsk) {
+    where += ' AND hsk = ?';
+    args.push(Number(hsk));
+  }
+  const total = Number(db.prepare(`SELECT COUNT(*) AS c FROM words WHERE ${where}`).get(...args).c);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const words = page >= 1 && page <= totalPages
+    ? db.prepare(`SELECT * FROM words WHERE ${where} ORDER BY hsk ASC, id ASC LIMIT ? OFFSET ?`)
+      .all(...args, pageSize, (page - 1) * pageSize).map(hydrateWord)
+    : [];
+  const counts = db.prepare(`SELECT COUNT(*) AS words,
+    COALESCE(SUM(CASE WHEN hsk = 1 THEN 1 ELSE 0 END), 0) AS hsk1,
+    COALESCE(SUM(CASE WHEN hsk = 2 THEN 1 ELSE 0 END), 0) AS hsk2,
+    COALESCE(SUM(CASE WHEN hsk = 3 THEN 1 ELSE 0 END), 0) AS hsk3,
+    COALESCE(SUM(CASE WHEN hsk >= 4 THEN 1 ELSE 0 END), 0) AS extra
+    FROM words WHERE ${LIVE_SQL}`).get(now);
+  return {
+    words, total, page, totalPages, pageSize,
+    counts: Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, Number(v)])),
+  };
 }
 
 export function getPublicStats(db) {
